@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+### Added（本 fork）
+
+- 新增截停后自动注入纠正提示（`lib/recovery.js`，配置项 `autoContinueOnStop`，fork 默认开启）：命中重复后直接截停，经 `agent.steer`（无则回退 `agent.followup`）自动向当前会话下一步注入纠正消息。每次截停注入短指令模板（仅重复空格时附带 `.padStart(width)` / `.padEnd(width)`，不可见与零宽字符做可见转义）；同一上下文首次（以及上下文压缩后首次）附带 3 组完整 `run_code` 示例，支持监听 `session/event`（`compaction/end` 与替换型 `surfaceOp`）及重启后消息回查，并带连续 3 次截停熔断与辅助调用（`options.purpose`）跳过保护。
+
+### Removed（本 fork）
+
+- 移除浏览器端 `shell.overlay` 截停通知浮层（`DupguardStopNotice`）、后台通知轮询及设置页里的弹窗/系统通知开关；fork 默认关闭 `notifyOnStop`，设置页保留 `autoContinueOnStop` 开关与最近日志查看。
+
 ### Changed（上游）
 
 - 会话标题栏开关文案由「会话守卫」改为「本会话守卫」，明确只影响当前会话。

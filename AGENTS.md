@@ -7,7 +7,7 @@
 ## 不包含
 
 - 不新增上游之外的界面与通知功能；不以上游包名发布到 npm。
-- 不恢复会话标题栏（顶部）的守卫开关与会话状态按钮：本 fork 有意移除该槽位注册与配套组件、文案、样式，设置页与截停通知是唯一入口。
+- 不恢复会话标题栏（顶部）的守卫开关与会话状态按钮，也不再注册浏览器端截停通知浮层（`shell.overlay`）：设置页是唯一前端入口；命中重复后直接截停并自动向当前会话下一步注入纠正提示。
 - 不整体迁移到父目录的 TypeScript / pnpm 合同：保留上游的 JS 源码布局与 npm 锁文件，以便持续合并上游（迁移范围由任务确定）。新增运行逻辑沿用上游「只在 lib/*.js 改」的单源约定。
 - 不修复与本 fork 无关的上游问题，例如 `tests/detector.test.js` 的高级模块用例在本机对未改动的上游同样失败。
 
@@ -23,6 +23,7 @@
 ## 入口导航
 
 - `lib/engine.js`：检测引擎（分段表策略、代码区域、不可见字符游程守卫、决策阶段）
-- `lib/index.js`：npm 入口与编排；`lib/settings.js`：设置 schema 与归一化；`lib/client.js`：设置页与通知浮层
+- `lib/recovery.js`：截停后自动注入的双模板（短指令 + 完整 `run_code` 示例）、上下文压缩感知追踪与 `agent.steer` / `followup` 投递
+- `lib/index.js`：npm 入口与编排；`lib/settings.js`：设置 schema 与归一化；`lib/client.js`：设置页（不再注册弹窗浮层）
 - `tests/fork.test.js`：fork 专属用例；`tests/` 其余为上游套件；`tools/e2e-mock-repetition.mjs`：真实宿主端到端
 - `README.md`「本仓库」一节：与上游的差异、回放数据、安装与同步上游

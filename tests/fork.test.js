@@ -203,15 +203,17 @@ async function runSuite(label, plugin) {
 
 async function main() {
   console.log('dupguard fork 专属测试')
-  assert.deepStrictEqual(Object.keys(engine.FORK_DEFAULTS).sort(), ['ignoredChars', 'maxUnitLength', 'monitorToolArguments', 'stopDecision', 'stripWhitespace', 'thresholdByLength', 'thresholdMode', 'whitespaceRun'])
+  assert.deepStrictEqual(Object.keys(engine.FORK_DEFAULTS).sort(), ['autoContinueOnStop', 'ignoredChars', 'maxUnitLength', 'monitorToolArguments', 'notifyOnStop', 'stopDecision', 'stripWhitespace', 'thresholdByLength', 'thresholdMode', 'whitespaceRun'])
   assert.strictEqual(engine.DEFAULT_CONFIG.thresholdMode, 'table')
   assert.strictEqual(engine.DEFAULT_CONFIG.stripWhitespace, false)
   assert.deepStrictEqual(engine.DEFAULT_CONFIG.ignoredChars, ['-', '|', '='])
   assert.strictEqual(engine.DEFAULT_CONFIG.monitorToolArguments, true)
   assert.strictEqual(engine.DEFAULT_CONFIG.stopDecision, false)
+  assert.strictEqual(engine.DEFAULT_CONFIG.notifyOnStop, false)
+  assert.strictEqual(engine.DEFAULT_CONFIG.autoContinueOnStop, true)
   assert.strictEqual(engine.DEFAULT_CONFIG.whitespaceRun, 200)
   assert.strictEqual(engine.DEFAULT_CONFIG.threshold, 10, '未覆盖的字段保持上游默认值')
-  ok('默认值 = FORK_DEFAULTS（其余字段仍是上游默认值）')
+  ok('默认值 = FORK_DEFAULTS（含关闭弹窗与开启截停自动注入，其余字段仍是上游默认值）')
   {
     const runtime = buildRuntime()
     assert.strictEqual(runtime.maxUnitLength, 256, '分段表末行决定最大单元长度')
@@ -229,14 +231,237 @@ async function main() {
     console.log('· ' + entry.label)
     await runSuite(entry.label, entry.load())
   }
-  // 9. 环境变量整体回到上游默认值（子进程里验证，避免污染本进程已加载的模块）
+  // 9. 截停后自动注入：双模板格式（仅空格附带 .padStart / .padEnd；控制/零宽字符可见转义）
+  {
+    const rec = require(path.join(root, 'lib', 'recovery.js'))
+    const spacePrompt = rec.buildRecoveryPrompt({ unit: ' ', count: 100, guard: 'repeat' }, { includeExamples: true })
+    assert.ok(spacePrompt.startsWith('Stop repeating " "'), '空格命中应以 Stop repeating " " 开头')
+    assert.ok(spacePrompt.includes("' '.repeat(n)"), '空格命中应含 repeat(n)')
+    assert.ok(spacePrompt.includes('.padStart(width)') && spacePrompt.includes('.padEnd(width)'), '重复空格时应附带 .padStart / .padEnd')
+    assert.ok(spacePrompt.includes(rec.TEMPLATE2_MARKER), '首次注入应包含模板 2 标题')
+    assert.ok(spacePrompt.includes("const spaces = ' '.repeat(44);") && spacePrompt.includes('label.padEnd(32) + value.padStart(12)'), '模板 2 应包含示例 1')
+    assert.ok(spacePrompt.includes("const block = ['line1', 'line2'].map((line) => indent + line).join('\\n');"), '模板 2 应包含示例 2')
+    assert.ok(
+      spacePrompt.includes('await tools.read({ file_path: p, offset: 120, limit: 15 })') &&
+      spacePrompt.includes('r.lines[0]?.text.match') &&
+      spacePrompt.includes('...r.lines.slice(1).map((l) => l.text)') &&
+      spacePrompt.includes('await tools.edit({ file_path: p, old_string, new_string })'),
+      '模板 2 应包含示例 3（read -> 复用缩进拼行 -> edit，避免双重缩进）',
+    )
+
+    const multiSpace = rec.buildShortRecoveryPrompt({ unit: '  ', count: 51, guard: 'repeat' })
+    assert.ok(multiSpace.includes('.padStart(width)') && multiSpace.includes('.padEnd(width)'), '连续双空格也属于空格重复，应附带 .padStart / .padEnd')
+
+    for (const [label, hit, expectedNeedle] of [
+      ['制表符', { unit: '\t', count: 100, guard: 'repeat' }, "'\\t'.repeat(n)"],
+      ['换行符', { unit: '\n', count: 100, guard: 'repeat' }, "'\\n'.repeat(n)"],
+      ['零宽字符', { unit: ZW, count: 100, guard: 'repeat' }, "'\\u200b'.repeat(n)"],
+      ['词语复读', { unit: ' now', count: 26, guard: 'repeat' }, "' now'.repeat(n)"],
+      ['不规则游程（末尾制表符）', { unit: '\t', count: 200, guard: 'invisible-run' }, "'\\t'.repeat(n)"],
+    ]) {
+      const p = rec.buildShortRecoveryPrompt(hit)
+      assert.ok(p.includes(expectedNeedle), label + ' 应含 ' + expectedNeedle + '，实际：' + p)
+      assert.strictEqual(p.includes('.padStart'), false, label + ' 不得包含 .padStart')
+      assert.strictEqual(p.includes('.padEnd'), false, label + ' 不得包含 .padEnd')
+      assert.strictEqual(p.includes(ZW), false, label + ' 不得包含未转义的零宽字符')
+    }
+
+    const invSpace = rec.buildShortRecoveryPrompt({ unit: ' ', count: 200, guard: 'invisible-run' })
+    assert.ok(invSpace.includes('whitespace/invisible characters') && invSpace.includes('.padStart(width)') && invSpace.includes('.padEnd(width)'), '末尾为空格的不规则游程应附带 .padStart / .padEnd')
+
+    const longUnit = 'abcdef'.repeat(10)
+    const longPrompt = rec.buildShortRecoveryPrompt({ unit: longUnit, count: 8, guard: 'repeat' })
+    assert.ok(longPrompt.includes('...') && longPrompt.includes('unit.repeat(n)'), '超长重复单元应裁剪展示并回落 unit.repeat(n)')
+    ok('自动注入模板：空格附带 .padStart/.padEnd，非空格不附带；不可见字符转义；模板 2 含 3 组完整示例')
+  }
+
+  // 10. 宿主集成：不弹弹窗 + 截停后自动注入 + 上下文压缩前后模板 2 切换 + 熔断/辅助调用/回退
+  {
+    const npmPlugin = require(path.join(root, 'lib', 'index.js'))
+    const rec = npmPlugin.__recovery
+    const sessionId = 'session-fork-auto-inject'
+    const steered = []
+    const followed = []
+    let registeredRoute = null
+    const eventListeners = {}
+    let useSteer = true
+    const hostCtx = {
+      get() { return undefined },
+      inject(keys, cb) {
+        const list = Array.isArray(keys) ? keys : [keys]
+        const svc = {
+          effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
+          agents: {
+            get: (id) => {
+              if (id !== sessionId) return undefined
+              return useSteer
+                ? { id: sessionId, steer: (msg) => steered.push(msg), followup: (msg) => followed.push(msg) }
+                : { id: sessionId, followup: (msg) => followed.push(msg) }
+            },
+          },
+          webServer: {
+            register(route) { registeredRoute = route; return () => {} },
+          },
+        }
+        if (list.every((k) => svc[k] !== undefined)) cb(svc)
+      },
+      on(name, fn) {
+        if (!eventListeners[name]) eventListeners[name] = []
+        eventListeners[name].push(fn)
+        return () => {}
+      },
+      effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
+    }
+    const emitHostEvent = (name, ...args) => {
+      for (const fn of eventListeners[name] || []) fn(...args)
+    }
+    npmPlugin.apply(hostCtx, {})
+    const streamListener = eventListeners['llm/stream'][0]
+    assert.ok(typeof streamListener === 'function', '应注册 llm/stream')
+    assert.ok(registeredRoute !== null, '应保留宿主日志路由')
+
+    const runStream = async (chunks, opts) => {
+      let closed = false
+      let idx = 0
+      const it = {
+        [Symbol.asyncIterator]() { return it },
+        next() { return idx < chunks.length ? Promise.resolve({ value: chunks[idx++], done: false }) : Promise.resolve({ value: undefined, done: true }) },
+        return() { closed = true; return Promise.resolve({ value: undefined, done: true }) },
+      }
+      const out = []
+      for await (const c of streamListener(Object.assign({ provider: 'openai-codex', model: 'gpt-6.2-sol', sessionId }, opts || {}), () => it)) out.push(c)
+      return { out, closed }
+    }
+    const runClean = () => runStream(blockChunks('text', ['正常回复，没有重复。']))
+    const fetchNotices = async () => {
+      const req = { method: 'GET', url: '/dsh-dupguard/notifications', headers: { host: '127.0.0.1:3080' }, async *[Symbol.asyncIterator]() {} }
+      const res = { status: null, body: '', writeHead(s) { this.status = s }, end(b) { this.body = String(b || '') } }
+      await registeredRoute.handler(req, res)
+      return JSON.parse(res.body).items
+    }
+
+    // 第 1 次重复（空格 ×100）：直接截停、不弹弹窗、注入模板 1 + 模板 2
+    const r1 = await runStream(toolChunks('run_code', ['{"code":"a'].concat(dice(SP.repeat(120), 5))))
+    assert.strictEqual(r1.closed, true, '第 1 次重复应截停上游')
+    assert.deepStrictEqual(await fetchNotices(), [], '自动注入模式下不得入队弹窗通知')
+    assert.strictEqual(steered.length, 1, '第 1 次重复应通过 agent.steer 注入 1 条消息')
+    assert.strictEqual(followed.length, 0, '支持 steer 时优先使用 steer 而非 followup')
+    const msg1 = steered[0].content[0].text
+    assert.ok(msg1.startsWith('Stop repeating " "'), '第 1 次应含模板 1（空格）')
+    assert.ok(msg1.includes('.padStart(width)') && msg1.includes('.padEnd(width)'), '空格重复应含 padStart/padEnd')
+    assert.ok(msg1.includes(rec.TEMPLATE2_MARKER), '同一上下文首次重复应附带模板 2 完整示例')
+
+    // 一次正常流完成：清零连续熔断，但不重置模板 2 标记
+    await runClean()
+
+    // 第 2 次重复（制表符 ×100，未压缩上下文）：只注模板 1，不注模板 2，且不含 padStart/padEnd
+    const r2 = await runStream(toolChunks('run_code', ['{"code":"b'].concat(dice(TAB.repeat(120), 5))))
+    assert.strictEqual(r2.closed, true)
+    assert.strictEqual(steered.length, 2, '第 2 次重复应再次注入')
+    const msg2 = steered[1].content[0].text
+    assert.ok(msg2.startsWith('Stop repeating "\\t"'), '第 2 次应含模板 1（制表符）')
+    assert.strictEqual(msg2.includes(rec.TEMPLATE2_MARKER), false, '压缩上下文前再次重复不得自动注入模板 2')
+    assert.strictEqual(msg2.includes('.padStart'), false, '非空格重复不得含 .padStart')
+
+    // 压缩失败（compaction/end 带 error）：不应重置模板 2
+    await runClean()
+    emitHostEvent('session/event', { id: sessionId }, { type: 'compaction/end', data: { compactionId: 'c-fail', error: 'summary failed' } })
+    await runStream(toolChunks('run_code', ['{"code":"c'].concat(dice(TAB.repeat(120), 5))))
+    assert.strictEqual(steered.length, 3)
+    assert.strictEqual(steered[2].content[0].text.includes(rec.TEMPLATE2_MARKER), false, '失败的压缩不得触发模板 2 重注')
+
+    // 上下文压缩成功（compaction/end 无 error）：重置后再次触发重复应重新注入模板 2
+    emitHostEvent('session/event', { id: sessionId }, { type: 'compaction/end', data: { compactionId: 'c-ok' } })
+    await runStream(toolChunks('run_code', ['{"code":"d'].concat(dice(SP.repeat(120), 5))))
+    assert.strictEqual(steered.length, 4)
+    assert.ok(steered[3].content[0].text.includes(rec.TEMPLATE2_MARKER), '压缩上下文后首次重复应重新注入模板 2')
+
+    // 压缩后同上下文第 2 次重复：再次只注模板 1
+    await runClean()
+    await runStream(toolChunks('run_code', ['{"code":"e'].concat(dice(SP.repeat(120), 5))))
+    assert.strictEqual(steered.length, 5)
+    assert.strictEqual(steered[4].content[0].text.includes(rec.TEMPLATE2_MARKER), false, '压缩后再次重复应仅注模板 1')
+
+    // 自定义替换型压缩（user/message surfaceOp.op === 'replace'）：同样重置模板 2
+    await runClean()
+    emitHostEvent('session/event', { id: sessionId }, { type: 'user/message', surfaceOp: { op: 'replace', startSeq: 1, endSeq: 8 }, data: { id: 'compact-1', role: 'user', content: [] } })
+    await runStream(toolChunks('run_code', ['{"code":"f'].concat(dice(TAB.repeat(120), 5))))
+    assert.strictEqual(steered.length, 6)
+    assert.ok(steered[5].content[0].text.includes(rec.TEMPLATE2_MARKER), 'surface replacement 压缩后应重新注入模板 2')
+
+    // 辅助调用（purpose='compaction'）与已取消轮次（signal.aborted）：仍截停但不注入
+    await runClean()
+    const auxRes = await runStream(blockChunks('text', ['摘要：'].concat(dice(SP.repeat(120), 5))), { purpose: 'compaction' })
+    assert.strictEqual(auxRes.closed, true, '辅助调用出现重复仍应截停')
+    assert.strictEqual(steered.length, 6, '辅助调用不得向会话注入纠正消息')
+    const abortRes = await runStream(blockChunks('text', ['回答：'].concat(dice(SP.repeat(120), 5))), { signal: { aborted: true } })
+    assert.strictEqual(abortRes.closed, true)
+    assert.strictEqual(steered.length, 6, '已取消的轮次不得自动注入')
+
+    // 无 steer 时回退 agent.followup
+    useSteer = false
+    await runStream(toolChunks('run_code', ['{"code":"g'].concat(dice(SP.repeat(120), 5))))
+    assert.strictEqual(followed.length, 1, '无 agent.steer 时应回退到 agent.followup')
+    useSteer = true
+
+    // 连续截停熔断：连续 3 次截停注入 3 次，第 4 次跳过；新人工消息或正常流后恢复
+    await runClean()
+    const beforeBurst = steered.length
+    for (let k = 0; k < 4; k++) {
+      await runStream(toolChunks('run_code', ['{"code":"burst'].concat(dice(TAB.repeat(120), 5))))
+    }
+    assert.strictEqual(steered.length - beforeBurst, rec.DEFAULT_MAX_CONSECUTIVE_INJECTS, '连续截停达到上限后应停止自动注入')
+    emitHostEvent('session/event', { id: sessionId }, { type: 'user/message', surfaceOp: 'append', data: { id: 'human-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }] } })
+    await runStream(toolChunks('run_code', ['{"code":"after-human'].concat(dice(TAB.repeat(120), 5))))
+    assert.strictEqual(steered.length - beforeBurst, rec.DEFAULT_MAX_CONSECUTIVE_INJECTS + 1, '新人工消息应重置连续熔断')
+
+    // 重启/恢复会话：无内存状态时回查 options.messages 判断是否已含模板 2
+    emitHostEvent('session/disposed', { id: sessionId })
+    await runStream(toolChunks('run_code', ['{"code":"resumed'].concat(dice(SP.repeat(120), 5))), {
+      messages: [{ role: 'user', content: [{ type: 'text', text: rec.RECOVERY_EXAMPLES_TEMPLATE }] }],
+    })
+    assert.strictEqual(steered[steered.length - 1].content[0].text.includes(rec.TEMPLATE2_MARKER), false, '重启后若当前上下文已有模板 2，不应重复注入')
+
+    // 即使旧配置残留 notifyOnStop=true & stopDecision=true，只要 autoContinueOnStop=true 仍不弹弹窗不进决策
+    const staleEvents = {}
+    const staleSteered = []
+    let staleRoute = null
+    const staleCtx = {
+      get() { return undefined },
+      inject(keys, cb) {
+        const list = Array.isArray(keys) ? keys : [keys]
+        const svc = {
+          effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
+          agents: { get: (id) => (id === 's-stale' ? { id: 's-stale', steer: (m) => staleSteered.push(m) } : undefined) },
+          webServer: { register(route) { staleRoute = route; return () => {} } },
+          settings: { configure() { return () => {} } },
+        }
+        if (list.every((k) => svc[k] !== undefined)) cb(svc)
+      },
+      on(name, fn) { staleEvents[name] = fn; return () => {} },
+      effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
+    }
+    npmPlugin.apply(staleCtx, { notifyOnStop: true, stopDecision: true, autoContinueOnStop: true })
+    const staleChunks = toolChunks('run_code', ['{"code":"x'].concat(dice(SP.repeat(120), 5)))
+    let si = 0
+    const sIt = { [Symbol.asyncIterator]() { return sIt }, next() { return si < staleChunks.length ? Promise.resolve({ value: staleChunks[si++], done: false }) : Promise.resolve({ value: undefined, done: true }) }, return() { return Promise.resolve({ value: undefined, done: true }) } }
+    for await (const _c of staleEvents['llm/stream']({ provider: 'openai-codex', model: 'm', sessionId: 's-stale' }, () => sIt)) void _c
+    assert.strictEqual(staleSteered.length, 1, 'autoContinueOnStop=true 时即使旧配置含 notifyOnStop/stopDecision 仍直接截停并自动注入')
+    const sReq = { method: 'GET', url: '/dsh-dupguard/notifications', headers: { host: '127.0.0.1:3080' }, async *[Symbol.asyncIterator]() {} }
+    const sRes = { status: null, body: '', writeHead(s) { this.status = s }, end(b) { this.body = String(b || '') } }
+    await staleRoute.handler(sReq, sRes)
+    assert.deepStrictEqual(JSON.parse(sRes.body).items, [], '旧配置残留 notifyOnStop/stopDecision 时也不得产生弹窗通知')
+    ok('宿主自动注入全链路：无弹窗 / steer 注入 / 压缩前后模板 2 切换 / 重启复原 / 辅助调用跳过 / 熔断')
+  }
+
+  // 11. 环境变量整体回到上游默认值（子进程里验证，避免污染本进程已加载的模块）
   {
     const script = 'const e = require(' + JSON.stringify(path.join(root, 'lib', 'engine.js')) + ');' +
-      'process.stdout.write(JSON.stringify({ mode: e.DEFAULT_CONFIG.thresholdMode, ws: e.DEFAULT_CONFIG.whitespaceRun, strip: e.DEFAULT_CONFIG.stripWhitespace, tool: e.DEFAULT_CONFIG.monitorToolArguments, dec: e.DEFAULT_CONFIG.stopDecision, ign: e.DEFAULT_CONFIG.ignoredChars, fork: Object.keys(e.FORK_DEFAULTS).length }))'
+      'process.stdout.write(JSON.stringify({ mode: e.DEFAULT_CONFIG.thresholdMode, ws: e.DEFAULT_CONFIG.whitespaceRun, strip: e.DEFAULT_CONFIG.stripWhitespace, tool: e.DEFAULT_CONFIG.monitorToolArguments, dec: e.DEFAULT_CONFIG.stopDecision, notify: e.DEFAULT_CONFIG.notifyOnStop, autoInject: e.DEFAULT_CONFIG.autoContinueOnStop, ign: e.DEFAULT_CONFIG.ignoredChars, fork: Object.keys(e.FORK_DEFAULTS).length }))'
     const child = spawnSync(process.execPath, ['-e', script], { env: Object.assign({}, process.env, { DSH_DUPGUARD_UPSTREAM_DEFAULTS: '1' }), encoding: 'utf8' })
     assert.strictEqual(child.status, 0, '子进程应成功退出：' + child.stderr)
-    assert.deepStrictEqual(JSON.parse(child.stdout), { mode: 'simple', ws: 0, strip: true, tool: false, dec: true, ign: ['-', '|'], fork: 0 })
-    ok('DSH_DUPGUARD_UPSTREAM_DEFAULTS=1：整体回到上游默认值（游程守卫关闭）')
+    assert.deepStrictEqual(JSON.parse(child.stdout), { mode: 'simple', ws: 0, strip: true, tool: false, dec: true, notify: true, autoInject: false, ign: ['-', '|'], fork: 0 })
+    ok('DSH_DUPGUARD_UPSTREAM_DEFAULTS=1：整体回到上游默认值（游程守卫与自动注入均关闭）')
   }
   console.log('\n全部通过：' + passed + ' 项（fork 专属）')
 }

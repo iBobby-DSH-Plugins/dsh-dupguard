@@ -303,7 +303,8 @@ const DEFAULTS = {
   reasoningFillerPatterns: 'hmm, wait, hold on, actually, alternatively, let me',
   reasoningFillerThresholdPerK: 15,
   monitorToolArguments: true,
-  notifyOnStop: true,
+  autoContinueOnStop: true,
+  notifyOnStop: false,
   systemNotify: false,
   persistStopLog: true,
   stopLogFullContent: false,
@@ -331,6 +332,8 @@ const UPSTREAM_UI = {
   whitespaceRun: 0,
   stripWhitespace: true,
   monitorToolArguments: false,
+  autoContinueOnStop: false,
+  notifyOnStop: true,
   stopDecision: true,
 }
 
@@ -564,18 +567,14 @@ async function main() {
 
   const harness = createHarness()
   plugin.apply(harness.ctx)
-  // 只注册两个槽位：设置分节 + 截停通知浮层（本 fork 已移除会话标题栏的守卫开关与会话状态按钮）。
+  // 只注册一个槽位：设置分节（本 fork 已移除会话标题栏入口与截停通知浮层）。
   assert.deepStrictEqual(
     harness.registrations.map((item) => item.options.name).sort(),
-    ['settings.section', 'shell.overlay'],
-    '只应注册设置分节与截停通知浮层两个槽位',
+    ['settings.section'],
+    '只应注册 settings.section 单个槽位，不得再注册弹窗浮层',
   )
   entry = harness.registrations.find((item) => item.options.name === 'settings.section')
   assert.ok(entry !== undefined, '应注册 settings.section 槽位，实际：' + harness.registrations.map((item) => item.options.name).join(','))
-  const noticeEntry = harness.registrations.find((item) => item.options.name === 'shell.overlay')
-  assert.ok(noticeEntry !== undefined, '应注册 shell.overlay 截停通知浮层')
-  assert.strictEqual(noticeEntry.options.id, 'dupguard-stop-notice')
-  assert.strictEqual(typeof noticeEntry.component, 'function', '浮层应有组件')
   assert.strictEqual(entry.options.name, 'settings.section')
   assert.strictEqual(entry.options.id, 'dupguard')
   assert.strictEqual(entry.options.order, 25)
@@ -734,14 +733,13 @@ async function main() {
   assert.strictEqual(switchButton(tree, 'monitorReasoning').props['aria-checked'], true, 'reasoning 开关应为开')
   assert.strictEqual(switchButton(tree, 'monitorToolArguments').props['aria-checked'], false, '工具参数开关应为关')
   assert.strictEqual(switchButton(tree, 'persistStopLog').props['aria-checked'], true, '截停日志开关默认应为开')
-  assert.strictEqual(switchButton(tree, 'stopDecision').props['aria-checked'], true, '阈值决策开关默认应为开')
-  assert.strictEqual(switchButton(tree, 'pauseDecisionOutput').props['aria-checked'], false, '暂停显示开关默认应为关')
+  assert.strictEqual(switchButton(tree, 'autoContinueOnStop').props['aria-checked'], false, '上游层下自动注入开关应为关')
+  assert.strictEqual(switchButton(tree, 'stopDecision'), undefined, '不再渲染阈值决策卡片开关')
+  assert.strictEqual(switchButton(tree, 'notifyOnStop'), undefined, '不再渲染弹窗通知开关')
   assert.strictEqual(switchButton(tree, 'localNoForcedStop').props['aria-checked'], true, '本地模型不强制截停默认应为开')
   const providerInput = collect(tree, (node) => node.props !== undefined && node.props.id === 'dg-localProviderIds')[0]
   assert.ok(providerInput !== undefined, '应渲染本地 provider 列表输入框')
   assert.strictEqual(providerInput.props.value, DEFAULTS.localProviderIds, '本地 provider 列表应显示默认值')
-  assert.strictEqual(numberInput(tree, 'decisionTimeoutMs').props.value, '4000', '决策等待时间应显示默认值')
-  assert.strictEqual(numberInput(tree, 'stopAtMultiplier').props.value, '2', '自动截停倍数应显示默认值')
   assert.strictEqual(warnText(tree), null, '默认参数下不应出现窗口提示')
   assert.ok(harness.calls.some((call) => call[0] === 'mirror.load'), '挂载时应重拉镜像')
   ok('初始渲染读取快照（白名单 + 参数）并重拉镜像')
@@ -1234,7 +1232,7 @@ async function main() {
     assert.strictEqual(fileInput(), undefined, 'simple 模式不显示模块路径')
     assert.ok(collect(tree, (node) => node.props.id === 'dg-threshold')[0] !== undefined, '简单模式应显示基础阈值')
     assert.ok(collect(tree, (node) => node.props.id === 'dg-maxUnitLength')[0] !== undefined, '简单模式应显示最大单元长度')
-    assert.strictEqual(collect(tree, (node) => node.props.className === 'dg-num').length, 7, '简单模式应有 7 个数值项（4 个检测参数 + 不可见字符游程 + 2 个决策参数）')
+    assert.strictEqual(collect(tree, (node) => node.props.className === 'dg-num').length, 5, '简单模式应有 5 个数值项（4 个检测参数 + 不可见字符游程）')
 
     // 切到分段表模式：写入模式 + 显示 1 行（起始 1 / 终止 80 / 次数 10）+ 最大单元长度改为只读派生
     before = harness.calls.length
@@ -1257,8 +1255,8 @@ async function main() {
       '分段表模式不应再有最小单元长度输入框（起始固定为 1）',
     )
     assert.strictEqual(
-      collect(tree, (node) => String(node.props.className) === 'dg-num').length, 4,
-      '分段表模式应剩代码块倍数、不可见字符游程与 2 个决策参数（表格单元格用 dg-num dg-cell）',
+      collect(tree, (node) => String(node.props.className) === 'dg-num').length, 2,
+      '分段表模式应剩代码块倍数与不可见字符游程（表格单元格用 dg-num dg-cell）',
     )
     assert.strictEqual(autoMaxUnitText(tree), '80', '派生值应显示在底部诊断行（末行终止 80）')
     assert.strictEqual(collect(tree, (node) => node.props.id === 'dg-threshold')[0], undefined, 'table 模式不应显示基础阈值')
@@ -1734,353 +1732,9 @@ async function main() {
     }
   }
 
-  // C15：截停通知浮层（shell.overlay，root 作用域）——与当前打开的会话无关，  // 至少显示工作区 / 会话名称 / 重复的字符串，并由用户决定是否发送继续指令。
+  // C15：设置页样式层级、分组与分页契约（已移除弹窗浮层与弹窗相关开关）
   {
-    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
-    const noticeHarness = createHarness()
-    plugin.apply(noticeHarness.ctx)
-    const noticeEntry = noticeHarness.registrations.find((item) => item.options.name === 'shell.overlay')
-    assert.ok(noticeEntry !== undefined, '应注册 shell.overlay 浮层')
-
-    const acts = []
-    let pendingItems = []
-    let listShouldFail = false
-    const stubTransport = {
-      // 结构化结果：{ ok: true, items } / { ok: false, error }（与真实 transport 同形）
-      list: async () => {
-        if (listShouldFail) return { ok: false, error: 'host-route-missing' }
-        return { ok: true, items: pendingItems }
-      },
-      act: async (id, action) => {
-        acts.push([id, action])
-        if (action === 'continue' && id === 'dupguard-stop-9') {
-          return { ok: false, status: 'failed', message: '该会话已不在运行（可能已关闭或归档），请打开它后手动继续' }
-        }
-        return { ok: true, status: action === 'continue' ? 'sent' : 'dismissed', message: action === 'continue' ? '已向该会话发送继续指令' : '用户选择不发送继续指令' }
-      },
-    }
-    const noticeProps = {
-      t: fakeT,
-      transport: stubTransport,
-      pollMs: 0, // 测试里不启动定时器：只跑首帧加载 + 手动重渲染
-      openSession: () => undefined,
-    }
-    const whitelistState = { ignoredChars: ['-'], ignoredSubstrings: [] }
-    const whitelistWrites = []
-    noticeProps.settingsController = {
-      getSnapshot: () => ({ status: 'ready', value: whitelistState }),
-      set: (field, next) => {
-        whitelistWrites.push([field, next])
-        whitelistState[field] = next
-        return Promise.resolve(true)
-      },
-    }
-    const baseItem = {
-      id: 'dupguard-stop-1',
-      time: Date.now(),
-      sessionId: 'sess-abcdef123456',
-      sessionTitle: '修复登录流程',
-      workspacePath: 'D:\\Work\\Repo',
-      workspaceTitle: '工作区甲',
-      unit: '好的，下面开始回答：',
-      unitLength: 10,
-      unitTruncated: false,
-      count: 10,
-      span: 100,
-      code: false,
-      source: 'text',
-      status: 'pending',
-      detail: null,
-    }
-
-    // 1) 空列表 → 不渲染任何东西（浮层不占位）
-    remount()
-    let noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.strictEqual(noticeTree, null, '没有待处理通知时浮层不应渲染')
-    ok('截停通知浮层：无通知时不渲染')
-
-    // 2) 一条待处理通知：工作区 / 会话 / 重复字符串 / 次数 / 通道 / 三个按钮
-    pendingItems = [baseItem]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.ok(noticeTree !== null, '有待处理通知时应渲染浮层')
-    const noticeText = textOf(noticeTree)
-    assert.ok(noticeText.includes('工作区甲'), '应显示工作区名称，实际：' + noticeText)
-    assert.ok(noticeText.includes('D:\\Work\\Repo'), '应显示工作区路径')
-    assert.ok(noticeText.includes('修复登录流程'), '应显示会话名称')
-    assert.ok(noticeText.includes('sess-abc'), '应显示会话 id 短号')
-    assert.ok(noticeText.includes('"好的，下面开始回答："'), '应显示重复的字符串（带引号）')
-    assert.ok(noticeText.includes('10'), '应显示重复次数')
-    assert.ok(noticeText.includes('100'), '应显示跨度')
-    assert.ok(noticeText.includes(DICT.noticeSourceText), '应显示命中通道（可见输出）')
-    assert.ok(buttonByText(noticeTree, DICT.noticeSend) !== undefined, '应有「发送继续指令」按钮')
-    assert.ok(buttonByText(noticeTree, DICT.noticeDismiss) !== undefined, '应有「不发送」按钮')
-    assert.ok(buttonByText(noticeTree, DICT.noticeOpen) !== undefined, '应提供「打开该会话」入口')
-    ok('截停通知浮层：显示工作区 / 会话 / 重复字符串 / 次数 / 通道 + 三个操作')
-
-    // 3) 点「发送继续指令」：回传宿主并本地移除
-    buttonByText(noticeTree, DICT.noticeSend).props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.deepStrictEqual(acts, [['dupguard-stop-1', 'continue']], '应回传 continue 动作')
-    assert.strictEqual(noticeTree, null, '发送成功后应立即从浮层移除')
-    ok('截停通知浮层：发送继续指令后回传宿主并移除卡片')
-
-    // 4) 点「不发送」：同样回传，且不注入
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, { id: 'dupguard-stop-2' })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    buttonByText(noticeTree, DICT.noticeDismiss).props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.deepStrictEqual(acts, [['dupguard-stop-2', 'dismiss']], '应回传 dismiss 动作')
-    assert.strictEqual(noticeTree, null, '选择不发送后应移除卡片')
-    ok('截停通知浮层：不发送时只记录用户选择')
-
-    // 5) 失败路径：会话已不在运行 → 显示原因且卡片保留
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, { id: 'dupguard-stop-9', workspacePath: null, workspaceTitle: null, sessionTitle: null })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const partialText = textOf(noticeTree)
-    assert.ok(partialText.includes(DICT.noticeUnknownWorkspace), '缺工作区时应显示未知标记')
-    assert.ok(partialText.includes(DICT.noticeUnknownSession), '缺会话名称时应显示未命名标记')
-    buttonByText(noticeTree, DICT.noticeSend).props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const failedText = textOf(noticeTree)
-    assert.ok(failedText.includes('已不在运行'), '失败原因应显示在卡片上，实际：' + failedText)
-    assert.ok(buttonByText(noticeTree, DICT.noticeSend) !== undefined, '失败后卡片应保留，供用户重试或手动处理')
-    ok('截停通知浮层：投递失败时显示原因并保留卡片')
-
-    // 6) 已处理（sent/dismissed）的通知不再显示；代码区域与思考通道文案生效
-    pendingItems = [
-      Object.assign({}, baseItem, { id: 'dupguard-stop-3', status: 'sent' }),
-      Object.assign({}, baseItem, { id: 'dupguard-stop-4', status: 'dismissed' }),
-      Object.assign({}, baseItem, { id: 'dupguard-stop-5', source: 'reasoning', code: true, unit: '' }),
-    ]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const onlyPending = textOf(noticeTree)
-    assert.ok(noticeTree.props['data-dupguard-notices'] === '1', '只显示 pending 的那一条，实际：' + String(noticeTree.props['data-dupguard-notices']))
-    assert.ok(onlyPending.includes(DICT.noticeSourceReasoning), '思考通道应显示对应文案')
-    assert.ok(onlyPending.includes(DICT.noticeCodeRegion), '代码区域内应显示放宽说明')
-    assert.ok(onlyPending.includes(DICT.noticeEmptyUnit), '空的重复串应显示占位文案')
-    ok('截停通知浮层：只显示待处理通知 + 通道 / 代码区域 / 空串文案')
-
-    // 7) 宿主不可达（半体未加载）：显示可见诊断，点「知道了」后隐藏——不再静默什么都不弹
-    listShouldFail = true
-    pendingItems = []
-    remount()
-    assert.doesNotThrow(() => render(noticeEntry.component, noticeProps), '列表请求失败不得抛错')
-    await settle()
-    let missingTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    missingTree = render(noticeEntry.component, noticeProps)
-    assert.ok(missingTree !== null, '宿主未加载时应显示诊断卡片（而不是静默）')
-    assert.strictEqual(missingTree.props['data-dupguard-host-missing'], '1', '诊断卡片应有可识别的标记')
-    const missingText = textOf(missingTree)
-    assert.ok(missingText.includes(DICT.noticeHostMissing), '应提示"宿主半体尚未加载"，实际：' + missingText)
-    assert.ok(missingText.includes('dsh web'), '应告诉用户重启 dsh web')
-    buttonByText(missingTree, DICT.noticeHostMissingDismiss).props.onClick()
-    await settle()
-    missingTree = render(noticeEntry.component, noticeProps)
-    assert.strictEqual(missingTree, null, '点「知道了」后诊断卡片应隐藏')
-    listShouldFail = false
-    ok('截停通知浮层：宿主半体未加载时给出可见诊断，可关闭')
-
-    // 7.5) 阈值决策卡片：输出继续提示与三个动作，点击回传对应 action
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, {
-      id: 'dupguard-stop-dec',
-      kind: 'decision',
-      phase: 'watching',
-      status: 'pending',
-      deadline: Date.now() + 4000,
-      autoStopCount: 20,
-      count: 10,
-      progressCount: 12,
-    })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const decisionText = textOf(noticeTree)
-    assert.ok(decisionText.includes(DICT.noticeDecisionTitle), '应显示决策卡片标题，实际：' + decisionText)
-    assert.ok(decisionText.includes('输出仍在继续'), '应说明输出仍在继续，实际：' + decisionText)
-    assert.ok(decisionText.includes('当前重复 12/20 次'), '应显示次数进度，实际：' + decisionText)
-    assert.ok(buttonByText(noticeTree, DICT.noticeDecisionStopNow) !== undefined, '应有「立即截停」按钮')
-    assert.ok(buttonByText(noticeTree, DICT.noticeDecisionAllow) !== undefined, '应有「允许继续」按钮')
-    assert.ok(buttonByText(noticeTree, DICT.noticeDecisionDismiss) !== undefined, '应有「关闭卡片」按钮')
-    buttonByText(noticeTree, DICT.noticeDecisionStopNow).props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.deepStrictEqual(acts, [['dupguard-stop-dec', 'stop-now']], '应立即回传 stop-now')
-    assert.strictEqual(noticeTree, null, '处理成功后决策卡片应移除')
-    ok('截停通知浮层：决策卡片提供立即截停 / 允许继续 / 关闭卡片')
-
-    // 7.6) 已过最短反应时间的卡片：仍可继续操作
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, {
-      id: 'dupguard-stop-overdue',
-      kind: 'decision',
-      phase: 'watching',
-      status: 'pending',
-      deadline: Date.now() - 1000,
-      autoStopCount: 20,
-      count: 10,
-    })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.ok(textOf(noticeTree).includes('已过最短反应时间'), '过期后应显示 overdue 提示')
-    buttonByText(noticeTree, DICT.noticeDecisionAllow).props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.deepStrictEqual(acts, [['dupguard-stop-overdue', 'allow-repeat']], '应回传 allow-repeat')
-    ok('截停通知浮层：过了反应时间仍可允许继续')
-
-    // 7.6b) 允许继续后出现白名单追问卡片；加入片段白名单并写入设置通道。
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const followText = textOf(noticeTree)
-    assert.ok(followText.includes(DICT.whitelistFollowTitle), '允许继续后应出现白名单追问卡片，实际：' + followText)
-    const addWhitelist = buttonByText(noticeTree, DICT.whitelistFollowAdd)
-    assert.ok(addWhitelist !== undefined, '追问卡片应有「加入白名单」按钮')
-    addWhitelist.props.onClick()
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.deepStrictEqual(whitelistWrites, [['ignoredSubstrings', ['好的，下面开始回答：']]], '多字符单元应写入片段白名单')
-    assert.ok(textOf(noticeTree).includes(DICT.whitelistFollowDone), '成功后应显示已加入提示')
-    ok('截停通知浮层：允许继续后可把重复文本加入白名单')
-
-    // 7.6c) 思维链填充词提醒卡：只提示，不截停；截停卡存在时隐藏。
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, {
-      id: 'dupguard-filler-1',
-      kind: 'filler',
-      status: 'pending',
-      unit: 'hmm',
-      count: 14,
-      source: 'reasoning',
-      fillerHits: [{ pattern: 'hmm', count: 14 }, { pattern: 'wait', count: 10 }],
-      observedChars: 205,
-    })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.strictEqual(noticeTree.props['data-dupguard-fillers'], '1', '应显示填充词提醒卡')
-    const fillerText = textOf(noticeTree)
-    assert.ok(fillerText.includes(DICT.noticeFillerTitle), '应显示填充词标题，实际：' + fillerText)
-    assert.ok(fillerText.includes(DICT.noticeFillerHint), '应显示压缩上下文/新会话建议')
-    assert.ok(fillerText.includes('hmm ×14') && fillerText.includes('wait ×10'), '应列出全部命中项')
-    assert.strictEqual(buttonByText(noticeTree, DICT.noticeDecisionStopNow), undefined, '填充词卡片不应有截停按钮')
-    buttonByText(noticeTree, DICT.noticeFillerDismiss).props.onClick()
-    await settle()
-    assert.deepStrictEqual(acts, [['dupguard-filler-1', 'dismiss']], '关闭应回传 dismiss')
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.strictEqual(noticeTree, null, '关闭后填充词卡片应移除')
-    ok('截停通知浮层：填充词提醒只关闭，不截停')
-
-    pendingItems = [
-      Object.assign({}, baseItem, { id: 'dupguard-stop-priority', kind: 'stop', status: 'pending' }),
-      Object.assign({}, baseItem, {
-        id: 'dupguard-filler-priority',
-        kind: 'filler',
-        status: 'pending',
-        unit: 'hmm',
-        count: 14,
-        source: 'reasoning',
-        fillerHits: [{ pattern: 'hmm', count: 14 }],
-        observedChars: 205,
-      }),
-    ]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    assert.strictEqual(noticeTree.props['data-dupguard-fillers'], '0', '截停卡存在时不应渲染填充词卡')
-    assert.ok(textOf(noticeTree).includes(DICT.noticeTitle), '应优先显示截停卡')
-    assert.ok(!textOf(noticeTree).includes(DICT.noticeFillerTitle), '不应显示填充词标题')
-    ok('截停通知浮层：截停卡优先于填充词提醒')
-
-    // 7.7) 暂停显示模式的卡片：标题/提示应说明输出已暂停，动作仍可用
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, {
-      id: 'dupguard-stop-paused',
-      kind: 'decision',
-      phase: 'paused',
-      status: 'pending',
-      deadline: Date.now() + 4000,
-      autoStopCount: 20,
-      count: 10,
-    })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const pausedText = textOf(noticeTree)
-    assert.ok(pausedText.includes(DICT.noticeDecisionTitlePaused), '应显示「输出已暂停」标题，实际：' + pausedText)
-    assert.ok(pausedText.includes('输出已暂停'), '应说明输出已暂停，实际：' + pausedText)
-    buttonByText(noticeTree, DICT.noticeDecisionStopNow).props.onClick()
-    await settle()
-    assert.deepStrictEqual(acts, [['dupguard-stop-paused', 'stop-now']], '暂停卡片应可立即截停')
-    ok('截停通知浮层：暂停显示模式卡片有 paused 文案且动作可用')
-
-    // 7.8) 本地模型不强制截停：卡片说明不会自动停，手动动作仍可用
-    acts.length = 0
-    pendingItems = [Object.assign({}, baseItem, {
-      id: 'dupguard-stop-local',
-      kind: 'decision',
-      phase: 'watching',
-      status: 'pending',
-      deadline: null,
-      autoStopCount: null,
-      noForcedStop: true,
-      count: 10,
-    })]
-    remount()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    await settle()
-    noticeTree = render(noticeEntry.component, noticeProps)
-    const localText = textOf(noticeTree)
-    assert.ok(localText.includes(DICT.noticeDecisionNoAuto), '本地模型卡片应说明不会自动截停，实际：' + localText)
-    buttonByText(noticeTree, DICT.noticeDecisionStopNow).props.onClick()
-    await settle()
-    assert.deepStrictEqual(acts, [['dupguard-stop-local', 'stop-now']], '本地模型卡片仍可手动立即截停')
-    ok('截停通知浮层：本地模型不强制截停但仍可手动操作')
-
-    // 8) 回归：notifyOnStop 开关不得在设置页出现两次（检测参数组 + 截停通知组）
-    {
-      const settingsProps = sections(harness)[0].options.inject()
-      remount()
-      const pageTree = render(sections(harness)[0].component, settingsProps)
-      const rows = collect(pageTree, (node) => node.props.className === 'dg-field' && node.props.key === 'notifyOnStop')
-      assert.strictEqual(rows.length, 1, 'notifyOnStop 只应渲染一个字段行，实际 ' + String(rows.length) + ' 行')
-      const pageText = textOf(pageTree)
-      // 每行会出现两次键名（label 一次、hint 键 noticeOnStopHint 一次），故 1 行 = 2 次
-      assert.strictEqual(pageText.split('notifyOnStop').length - 1, 2, '文本里应只有一行开关（label + hint）')
-      assert.ok(pageText.includes('continuePrompt'), '截停通知组应包含继续指令输入')
-      ok('设置页：notifyOnStop 只渲染一次（检测参数组不再重复）')
-    }
-
-    // 9) 回归：单行文本框高度必须与白名单输入框一致
-    //    根因：`.dg-input` 带 `flex:1`，放进列容器（.dg-field）时 flex-basis 会覆盖 height，
-    //    高度塌成内容高度 ⇒ 比白名单输入框（在行容器 .dg-add 里）明显更矮。
+    // 1) 回归：单行文本框高度必须与白名单输入框一致
     {
       assert.ok(
         clientSource.indexOf('.dg-field>.dg-input{flex:0 0 auto;height:32px}') !== -1,
@@ -2093,20 +1747,18 @@ async function main() {
       const settingsProps = sections(harness)[0].options.inject()
       remount()
       const pageTree = render(sections(harness)[0].component, settingsProps)
-      const continueInput = collect(pageTree, (node) => node.props.id === 'dg-continuePrompt')[0]
+      const providerInput = collect(pageTree, (node) => node.props.id === 'dg-localProviderIds')[0]
       const whitelistInput = collect(pageTree, (node) => node.props.id === 'dg-whitelist-input')[0]
-      assert.ok(continueInput !== undefined, '应渲染继续指令输入框')
+      assert.ok(providerInput !== undefined, '应渲染本地 provider 输入框')
       assert.ok(whitelistInput !== undefined, '应渲染白名单输入框')
-      assert.strictEqual(continueInput.props.className, 'dg-input', '继续指令输入框应使用 dg-input（与白名单同款）')
+      assert.strictEqual(providerInput.props.className, 'dg-input', '本地 provider 输入框应使用 dg-input（与白名单同款）')
       assert.strictEqual(whitelistInput.props.className, 'dg-input', '白名单输入框应使用 dg-input')
-      // 模块路径输入框与继续指令输入框共用 textRow ⇒ 同一条修复路径覆盖两者
-      assert.ok(clientSource.indexOf("textRow('continuePrompt')") !== -1, '继续指令输入框应由 textRow 渲染')
+      assert.ok(clientSource.indexOf("textRow('localProviderIds'") !== -1, '本地 provider 输入框应由 textRow 渲染')
       assert.ok(clientSource.indexOf("textRow('advancedThresholdFile'") !== -1, '模块路径输入框应由 textRow 渲染')
-      ok('设置页：继续指令 / 模块路径输入框与白名单输入框同高（32px）')
+      ok('设置页：单行文本输入框与白名单输入框同高（32px）')
     }
 
-    // 10) 层级：主标题 > 分组副标题 > 字段标签；四个分组标题一律用 dg-subtitle，
-    //     底部状态行仍用 dg-note（两者不能混用同一 class，否则状态行会被放大）。
+    // 2) 层级：主标题 > 分组副标题 > 字段标签；六个分组标题一律用 h3.dg-subtitle
     {
       const titleSize = /\.dg-title\{font-size:(\d+)px/.exec(clientSource)
       const subtitleSize = /\.dg-subtitle\{[^}]*font-size:(\d+)px/.exec(clientSource)
@@ -2114,45 +1766,29 @@ async function main() {
       assert.ok(titleSize !== null, '应有 .dg-title 字号规则')
       assert.ok(subtitleSize !== null, '应有 .dg-subtitle 字号规则')
       assert.ok(labelSize !== null, '应有 .dg-field-label 字号规则')
-      assert.ok(
-        Number(subtitleSize[1]) > Number(labelSize[1]),
-        '副标题必须**大于设置项名称**（字段标签），实际 ' + String(subtitleSize[1]) + ' vs ' + String(labelSize[1]),
-      )
-      assert.ok(
-        Number(subtitleSize[1]) - Number(labelSize[1]) >= 2,
-        '副标题与设置项名称至少相差 2px（差 1px 视觉上分不出来），实际 ' +
-        String(Number(subtitleSize[1]) - Number(labelSize[1])) + 'px',
-      )
-      assert.ok(
-        Number(titleSize[1]) > Number(subtitleSize[1]),
-        '主标题应大于副标题，实际 ' + String(titleSize[1]) + ' vs ' + String(subtitleSize[1]),
-      )
-      // 六个分组标题均为 h3.dg-subtitle（检测页 4 + 截停页 1 + 通知页 1）
+      assert.ok(Number(subtitleSize[1]) > Number(labelSize[1]), '副标题必须大于设置项名称')
+      assert.ok(Number(subtitleSize[1]) - Number(labelSize[1]) >= 2, '副标题与设置项名称至少相差 2px')
+      assert.ok(Number(titleSize[1]) > Number(subtitleSize[1]), '主标题应大于副标题')
       const subtitleCount = (clientSource.match(/className: 'dg-subtitle' \}, t\('/g) || []).length
       assert.strictEqual(subtitleCount, 6, '六个分组标题都应是 dg-subtitle，实际 ' + String(subtitleCount) + ' 个')
-      // 底部状态行仍为 dg-note（note/saving/saved）
       assert.ok(
         clientSource.indexOf("className: 'dg-note' }, t('saving')") !== -1 &&
         clientSource.indexOf("className: 'dg-note' }, t('saved')") !== -1,
         '底部状态行应保持 dg-note',
       )
-      // 渲染层面：分组标题是 h3，且不再出现「旧的分组用 p.dg-note」
       const settingsProps = sections(harness)[0].options.inject()
       remount()
       const pageTree = render(sections(harness)[0].component, settingsProps)
       const subtitles = collect(pageTree, (node) => node.type === 'h3' && node.props.className === 'dg-subtitle')
-      assert.strictEqual(subtitles.length, 6, '页面应渲染 6 个副标题（检测 4 + 截停 1 + 通知 1），实际 ' + String(subtitles.length))
+      assert.strictEqual(subtitles.length, 6, '页面应渲染 6 个副标题（检测 4 + 截停 1 + 日志 1），实际 ' + String(subtitles.length))
       const title = collect(pageTree, (node) => node.type === 'h2' && node.props.className === 'dg-title')[0]
       assert.ok(title !== undefined, '页面应渲染 h2 主标题')
-      ok('设置页：主标题 > 副标题 > 字段标签（五个分组均为 h3 副标题）')
+      ok('设置页：主标题 > 副标题 > 字段标签（六个分组均为 h3 副标题）')
     }
 
-    // 11) 分组契约：按用户任务分组，顺序固定为
-    //     重复次数（何时截停） → 检测范围与开关 → 忽略白名单 → 截停通知，
-    //     且每个字段必须落在正确的组里（回归：曾经"阈值"与"模式"分居两组、白名单占据首屏）。
+    // 3) 分组与三分页切换契约
     {
-      // 用独立 harness：主 harness 被前面用例改过状态（模式已不是 simple）
-      remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
+      remount()
       const orderHarness = createHarness()
       plugin.apply(orderHarness.ctx)
       await flush()
@@ -2173,9 +1809,8 @@ async function main() {
       assert.deepStrictEqual(
         Object.keys(subtitleIndex),
         ['advanced', 'params', 'list', 'fillerGroup', 'stopGroup', 'notifyGroup'],
-        '分组顺序应为 检测页三组 → 截停与决策 → 通知与日志，实际：' + JSON.stringify(Object.keys(subtitleIndex)),
+        '分组顺序应为：检测页（重复次数 → 检测范围 → 忽略白名单 → 填充词）→ 截停后动作 → 截停日志',
       )
-      // 字段归属：取它前面最近的一个副标题
       const ordered = Object.entries(subtitleIndex).sort((a, b) => a[1] - b[1])
       const groupOf = (index) => {
         let current = null
@@ -2185,263 +1820,35 @@ async function main() {
         return current
       }
       const indexOfId = (id) => flattened.findIndex((node) => node.props.id === id)
-      // 开关行没有 id（switchRow 渲染为 button[role=switch]），按 .dg-field 的 key 定位
       const indexOfSwitch = (key) => flattened.findIndex((node) => node.props.className === 'dg-field' && node.props.key === key)
-      const modeIndex = indexOfId('dg-thresholdMode')
-      const thresholdIndex = indexOfId('dg-threshold')
-      const multiplierIndex = indexOfId('dg-codeBlockMultiplier')
-      const minIndex = indexOfId('dg-minUnitLength')
-      const whitelistIndex = indexOfId('dg-whitelist-input')
-      const notifyIndex = indexOfSwitch('notifyOnStop')
-      assert.strictEqual(groupOf(modeIndex), 'advanced', '模式下拉应在「重复次数」组')
-      assert.strictEqual(groupOf(thresholdIndex), 'advanced', '触发阈值应在「重复次数」组')
-      assert.strictEqual(groupOf(multiplierIndex), 'advanced', '代码内阈值倍数应在「重复次数」组（与阈值同源）')
-      assert.strictEqual(groupOf(minIndex), 'params', '最小重复单元长度应在「检测范围与开关」组')
+      assert.strictEqual(groupOf(indexOfId('dg-thresholdMode')), 'advanced', '模式下拉应在「重复次数」组')
+      assert.strictEqual(groupOf(indexOfId('dg-threshold')), 'advanced', '触发阈值应在「重复次数」组')
+      assert.strictEqual(groupOf(indexOfId('dg-codeBlockMultiplier')), 'advanced', '代码内阈值倍数应在「重复次数」组')
+      assert.strictEqual(groupOf(indexOfId('dg-minUnitLength')), 'params', '最小重复单元长度应在「检测范围与开关」组')
       assert.strictEqual(groupOf(indexOfId('dg-maxUnitLength')), 'params', '最大重复单元长度应在「检测范围与开关」组')
-      assert.strictEqual(groupOf(whitelistIndex), 'list', '白名单输入框应在「忽略白名单」组')
-      assert.strictEqual(groupOf(notifyIndex), 'notifyGroup', '截停通知开关应在「截停通知」组')
-      assert.strictEqual(groupOf(indexOfSwitch('systemNotify')), 'notifyGroup', '系统通知开关也应在「截停通知」组')
-      assert.strictEqual(groupOf(indexOfSwitch('stopDecision')), 'stopGroup', '阈值决策开关应在「截停与决策」页')
-      assert.strictEqual(groupOf(indexOfSwitch('localNoForcedStop')), 'stopGroup', '本地不强制截停开关应在「截停与决策」页')
-      assert.strictEqual(groupOf(indexOfId('dg-localProviderIds')), 'stopGroup', '本地 provider 列表应在「截停与决策」页')
-      assert.strictEqual(groupOf(indexOfSwitch('persistStopLog')), 'notifyGroup', '截停日志开关应在「通知与日志」页')
-      assert.ok(
-        thresholdIndex < whitelistIndex,
-        '触发阈值必须排在白名单之前（首屏应是最高频项），实际 ' + String(thresholdIndex) + ' vs ' + String(whitelistIndex),
-      )
-      assert.strictEqual(
-        collect(pageTree, (node) => node.props.id === 'dg-continuePrompt').length,
-        1,
-        '通知开启时应显示继续指令输入框',
-      )
-      ok('设置页分组：检测页三组 → 截停与决策 → 通知与日志（字段归属正确）')
+      assert.strictEqual(groupOf(indexOfId('dg-whitelist-input')), 'list', '白名单输入框应在「忽略白名单」组')
+      assert.strictEqual(groupOf(indexOfSwitch('autoContinueOnStop')), 'stopGroup', '自动注入开关应在「截停后动作」页')
+      assert.strictEqual(groupOf(indexOfSwitch('localNoForcedStop')), 'stopGroup', '本地不强制截停开关应在「截停后动作」页')
+      assert.strictEqual(groupOf(indexOfId('dg-localProviderIds')), 'stopGroup', '本地 provider 列表应在「截停后动作」页')
+      assert.strictEqual(groupOf(indexOfSwitch('persistStopLog')), 'notifyGroup', '截停日志开关应在「日志与记录」页')
+      assert.strictEqual(indexOfSwitch('notifyOnStop'), -1, '不再渲染弹窗通知开关')
+      assert.strictEqual(indexOfSwitch('stopDecision'), -1, '不再渲染决策卡片开关')
+      ok('设置页分组：检测页四组 → 截停与注入 → 日志与记录（字段归属正确）')
 
-      // 分页导航：三个 tab，默认「重复检测」，点击后切换 aria-selected / hidden
       const tabs = collect(pageTree, (node) => node.props !== undefined && node.props.role === 'tab')
       assert.strictEqual(tabs.length, 3, '设置页应有 3 个分页 tab，实际 ' + String(tabs.length))
       assert.strictEqual(tabs[0].props['aria-selected'], true, '默认应选中「重复检测」')
-      assert.strictEqual(tabs[0].props.id, 'dg-tab-detect')
       tabs[1].props.onClick()
       await settle()
       const pageAfter = render(orderEntry.component, orderEntry.options.inject())
       const tabsAfter = collect(pageAfter, (node) => node.props !== undefined && node.props.role === 'tab')
-      assert.strictEqual(tabsAfter[1].props['aria-selected'], true, '点击后应选中「截停与决策」')
+      assert.strictEqual(tabsAfter[1].props['aria-selected'], true, '点击后应选中「截停与注入」')
       assert.strictEqual(tabsAfter[0].props['aria-selected'], false, '未选中的分页应取消选中')
-      const detectPanel = collect(pageAfter, (node) => node.props !== undefined && node.props.id === 'dg-page-detect')[0]
-      const stopPanel = collect(pageAfter, (node) => node.props !== undefined && node.props.id === 'dg-page-stop')[0]
-      assert.strictEqual(detectPanel.props.hidden, true, '切走后检测页应隐藏')
-      assert.strictEqual(stopPanel.props.hidden, false, '切换后截停页应显示')
-      ok('设置页：重复检测 / 截停与决策 / 通知与日志三个分页可切换')
-    }
-
-    // 12) 关闭通知后不再显示「继续指令内容」（该字段此时永不使用）
-    {
-      remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
-      const offHarness = createHarness()
-      offHarness.state.user.notifyOnStop = false
-      plugin.apply(offHarness.ctx)
-      await flush()
-      remount()
-      const offEntry = sections(offHarness)[0]
-      const offTree = render(offEntry.component, offEntry.options.inject())
-      assert.strictEqual(
-        collect(offTree, (node) => node.props.id === 'dg-continuePrompt').length,
-        0,
-        '关闭截停通知后不应显示继续指令输入框',
-      )
-      assert.ok(
-        collect(offTree, (node) => node.props.className === 'dg-field' && node.props.key === 'notifyOnStop').length === 1,
-        '开关本身仍应显示（可重新打开）',
-      )
-      ok('设置页：关闭截停通知后隐藏继续指令输入框')
+      assert.strictEqual(collect(pageAfter, (node) => node.props !== undefined && node.props.id === 'dg-page-detect')[0].props.hidden, true)
+      assert.strictEqual(collect(pageAfter, (node) => node.props !== undefined && node.props.id === 'dg-page-stop')[0].props.hidden, false)
+      ok('设置页：重复检测 / 截停与注入 / 日志与记录三个分页可切换')
     }
   }
-
-    // 13) 系统通知：设置项默认关、写在截停通知组、首次开启在用户手势里请求权限
-    {
-      const originalNotification = global.Notification
-      const permissionCalls = []
-      const FakeNotification = function FakeNotification(title, options) {
-        FakeNotification.created.push({ title, options })
-      }
-      FakeNotification.created = []
-      FakeNotification.permission = 'default'
-      FakeNotification.requestPermission = () => {
-        permissionCalls.push(true)
-        FakeNotification.permission = 'granted'
-        return Promise.resolve('granted')
-      }
-      global.Notification = FakeNotification
-      try {
-        remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
-        const systemHarness = createHarness()
-        plugin.apply(systemHarness.ctx)
-        await flush()
-        remount()
-        const entry = sections(systemHarness)[0]
-        let tree = render(entry.component, entry.options.inject())
-        assert.strictEqual(
-          collect(tree, (node) => node.props.className === 'dg-field' && node.props.key === 'systemNotify').length,
-          1,
-          '截停通知开启时应显示「同时发送系统通知」开关',
-        )
-        assert.strictEqual(switchButton(tree, 'systemNotify').props['aria-checked'], false, '系统通知默认应为关闭')
-        assert.strictEqual(permissionCalls.length, 0, '未操作前不应请求权限')
-        const before = systemHarness.calls.length
-        switchButton(tree, 'systemNotify').props.onClick()
-        await flush()
-        tree = render(entry.component, entry.options.inject())
-        assert.deepStrictEqual(systemHarness.calls[before], ['set', 'systemNotify', true], '打开开关应写入 systemNotify=true')
-        assert.strictEqual(permissionCalls.length, 1, '打开开关应在用户手势里请求浏览器通知权限')
-        assert.strictEqual(switchButton(tree, 'systemNotify').props['aria-checked'], true, '开关应切到开')
-      } finally {
-        if (originalNotification === undefined) delete global.Notification
-        else global.Notification = originalNotification
-      }
-      ok('设置页：系统通知开关（默认关 → 写入 → 请求权限）')
-    }
-
-    // 14) 系统通知闸门：开关开 + 已授权 + 页面不在前台（隐藏或窗口失焦）三者同时满足才弹；按 id 去重、最多 2 条
-    {
-      const gate = plugin.__systemNotify.createSystemNotifyGate()
-      const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'a' }]
-      assert.deepStrictEqual(
-        gate.take(items, { enabled: true, permission: 'granted', inactive: true }).map((item) => item.id),
-        ['a', 'b'],
-        '应按序返回新通知且一次最多 2 条',
-      )
-      assert.deepStrictEqual(gate.take(items, { enabled: true, permission: 'granted', inactive: true }), [], '同一条 pending 不应重复弹')
-      const activeGate = plugin.__systemNotify.createSystemNotifyGate()
-      assert.deepStrictEqual(activeGate.take([{ id: 'x' }], { enabled: true, permission: 'granted', inactive: false }), [], '页面在前台（可见且聚焦）时不弹')
-      assert.deepStrictEqual(activeGate.take([{ id: 'x' }], { enabled: true, permission: 'granted', inactive: true }), [], '前台时记为已见过，之后转后台也不补弹')
-      const offGate = plugin.__systemNotify.createSystemNotifyGate()
-      assert.deepStrictEqual(offGate.take([{ id: 'y' }], { enabled: false, permission: 'granted', inactive: true }), [], '开关关闭不弹')
-      assert.deepStrictEqual(offGate.take([{ id: 'z' }], { enabled: true, permission: 'denied', inactive: true }), [], '权限被拒不弹')
-      const tolerantGate = plugin.__systemNotify.createSystemNotifyGate()
-      assert.deepStrictEqual(tolerantGate.take([null, 'x', { noId: 1 }], { enabled: true, permission: 'granted', inactive: true }), [], '非法条目应被忽略而不是抛异常')
-      ok('系统通知闸门：三条件判定（含窗口失焦）+ 去重 + 上限 + 非法输入容错')
-    }
-
-    // 14.5) 历史通知不进入系统通知候选：刷新页面重开时不得重放旧截停
-    {
-      const since = 1_000_000
-      const selected = plugin.__systemNotify.selectSystemNotifyStops([
-        { id: 'old-dismissed', kind: 'stop', time: since - 1, status: 'dismissed' },
-        { id: 'old-pending', kind: 'stop', time: since - 500, status: 'pending' },
-        { id: 'new-stop', kind: 'stop', time: since + 1, status: 'pending' },
-        { id: 'new-decision', kind: 'decision', time: since + 2, status: 'pending' },
-        { id: 'no-time', kind: 'stop' },
-        null,
-        'x',
-      ], since)
-      assert.deepStrictEqual(selected.map((item) => item.id), ['new-stop'],
-        '只应保留页面加载之后产生的普通截停通知，实际：' + JSON.stringify(selected.map((item) => item.id)))
-      const gate = plugin.__systemNotify.createSystemNotifyGate()
-      assert.deepStrictEqual(
-        gate.take(plugin.__systemNotify.selectSystemNotifyStops([
-          { id: 'old-dismissed', kind: 'stop', time: since - 1, status: 'dismissed' },
-        ], since), { enabled: true, permission: 'granted', inactive: true }),
-        [],
-        '旧的历史截停即使页面在后台也不应重放',
-      )
-      ok('系统通知：刷新页面不重放历史截停（只取页面加载后的新 stop）')
-    }
-
-    // 14.6) 系统通知优先级：stop 存在时只取 stop；只有 filler 时才取 filler
-    {
-      const since = 2_000_000
-      const items = [
-        { id: 'filler-1', kind: 'filler', time: since + 1, status: 'pending' },
-        { id: 'stop-1', kind: 'stop', time: since + 2, status: 'pending' },
-        { id: 'filler-2', kind: 'filler', time: since + 3, status: 'pending' },
-      ]
-      const selected = plugin.__systemNotify.selectSystemNotifyEvents(items, since)
-      assert.deepStrictEqual(selected.map((item) => item.id), ['stop-1'], 'stop 应优先于 filler')
-      const onlyFiller = plugin.__systemNotify.selectSystemNotifyEvents([
-        { id: 'filler-only', kind: 'filler', time: since + 1, status: 'pending' },
-      ], since)
-      assert.deepStrictEqual(onlyFiller.map((item) => item.id), ['filler-only'])
-      ok('系统通知：截停优先于填充词提醒')
-    }
-
-    // 15) 系统通知文案：只有固定标题/正文，不含工作区路径、会话名与重复内容（隐私面比浮层大）
-    {
-      const content = plugin.__systemNotify.systemNoticeContent((key) => key)
-      assert.strictEqual(content.title, 'systemNotifyTitle', '标题应取字典键 systemNotifyTitle')
-      assert.strictEqual(content.body, 'systemNotifyBody', '正文应取字典键 systemNotifyBody')
-      assert.ok(!/[A-Za-z]:\\|session-|repeat-|\//.test(content.title + content.body), '系统通知文案不得包含路径或会话 id')
-      const fillerContent = plugin.__systemNotify.systemNoticeContent((key) => key, 'filler')
-      assert.strictEqual(fillerContent.title, 'systemNotifyFillerTitle')
-      assert.strictEqual(fillerContent.body, 'systemNotifyFillerBody')
-      assert.ok(!/hmm|wait|session-|[A-Za-z]:\\/.test(fillerContent.title + fillerContent.body), '填充词系统通知不应包含 pattern 或路径')
-      ok('系统通知文案：固定标题正文（不含工作区/会话/重复内容）')
-    }
-
-    // 16) 浏览器通知器：已授权才创建、带按会话去重的 tag、点击触发激活；被拒/无 API 时安全返回 null
-    {
-      const originalNotification = global.Notification
-      const created = []
-      const clicks = []
-      const FakeNotification = function FakeNotification(title, options) {
-        created.push({ title, options })
-        this.close = () => {}
-      }
-      FakeNotification.permission = 'granted'
-      global.Notification = FakeNotification
-      try {
-        const notifier = plugin.__systemNotify.notifier
-        const shown = notifier.show({ title: 't', body: 'b', tag: 'dupguard-notice-s1' }, () => clicks.push(1))
-        assert.strictEqual(created.length, 1, '已授权时应创建系统通知')
-        assert.strictEqual(created[0].options.tag, 'dupguard-notice-s1', '通知应带按会话去重的 tag')
-        shown.onclick()
-        assert.deepStrictEqual(clicks, [1], '点击通知应触发激活回调（聚焦会话）')
-        FakeNotification.permission = 'denied'
-        assert.strictEqual(notifier.show({ title: 't', body: 'b', tag: 'x' }, null), null, '未授权时不应创建通知')
-        delete global.Notification
-        assert.strictEqual(notifier.permission(), 'unsupported', '无 Notification API 时应报 unsupported')
-        assert.strictEqual(notifier.show({ title: 't', body: 'b', tag: 'x' }, null), null, '无 API 时 show 应安全返回 null')
-      } finally {
-        if (originalNotification === undefined) delete global.Notification
-        else global.Notification = originalNotification
-      }
-      ok('浏览器通知器：创建/tag/点击激活；被拒与不可用都安全')
-    }
-
-    // 17) 设置页「发送测试通知」：用户主动点击 ⇒ 已授权时立即创建系统通知（tag=dupguard-test）
-    {
-      const originalNotification = global.Notification
-      const created = []
-      const FakeNotification = function FakeNotification(title, options) {
-        created.push({ title, options })
-        this.close = () => {}
-      }
-      FakeNotification.permission = 'granted'
-      global.Notification = FakeNotification
-      try {
-        remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
-        const testHarness = createHarness()
-        testHarness.state.user.notifyOnStop = true
-        testHarness.state.user.systemNotify = true
-        plugin.apply(testHarness.ctx)
-        await flush()
-        remount()
-        const entry = sections(testHarness)[0]
-        const tree = render(entry.component, entry.options.inject())
-        const buttons = collect(tree, (node) => node.type === 'button' && node.children.includes('systemNotifyTest'))
-        assert.strictEqual(buttons.length, 1, '打开系统通知后应显示「发送测试通知」按钮')
-        buttons[0].props.onClick()
-        await flush()
-        await new Promise((resolve) => setTimeout(resolve, 20))
-        assert.strictEqual(created.length, 1, '点击测试通知应创建一条系统通知')
-        assert.strictEqual(created[0].options.tag, 'dupguard-test', '测试通知应带独立 tag')
-        assert.strictEqual(created[0].title, 'systemNotifyTestTitle', '测试通知标题应明确标记（测试）')
-        assert.strictEqual(created[0].options.body, 'systemNotifyTestBody', '测试通知正文应说明这不是真实截停')
-      } finally {
-        if (originalNotification === undefined) delete global.Notification
-        else global.Notification = originalNotification
-      }
-      ok('设置页：发送测试通知按钮（点击即弹，tag=dupguard-test）')
-    }
 
   // ---- F：本 fork 默认值下的页面（用户层为空；上面的用例都挂在上游用户层上） ----
   {
@@ -2455,7 +1862,9 @@ async function main() {
     assert.deepStrictEqual(chipTexts(forkTree), ['-', '|', '='], 'F：默认字符白名单应含等号')
     assert.strictEqual(switchButton(forkTree, 'monitorToolArguments').props['aria-checked'], true, 'F：默认检测工具调用参数')
     assert.strictEqual(switchButton(forkTree, 'stripWhitespace').props['aria-checked'], false, 'F：默认不忽略空白')
-    assert.strictEqual(switchButton(forkTree, 'stopDecision').props['aria-checked'], false, 'F：默认命中即停（决策卡片关闭）')
+    assert.strictEqual(switchButton(forkTree, 'autoContinueOnStop').props['aria-checked'], true, 'F：默认开启截停后自动注入纠正提示')
+    assert.strictEqual(switchButton(forkTree, 'stopDecision'), undefined, 'F：不渲染决策卡片开关')
+    assert.strictEqual(switchButton(forkTree, 'notifyOnStop'), undefined, 'F：不渲染弹窗通知开关')
     assert.strictEqual(numberInput(forkTree, 'whitespaceRun').props.value, '200', 'F：不可见字符游程默认 200')
     assert.strictEqual(autoWindowText(forkTree), '5120', 'F：派生窗口应为 5120')
     assert.strictEqual(warnText(forkTree), null, 'F：默认参数下不应有窗口提示')
@@ -2463,7 +1872,15 @@ async function main() {
     assert.strictEqual(forkRowEnds.length, 13, 'F：默认分段表应有 13 行，实际行数：' + forkRowEnds.length)
     assert.deepStrictEqual(forkRowEnds.slice(0, 8), ['1', '2', '3', '4', '5', '6', '7', '8'], 'F：前 8 行的终止值应为 1–8')
     assert.strictEqual(forkRowEnds[12], '256', 'F：末行终止值应为 256')
-    ok('fork 默认值页面：分段表 13 行、检测工具参数开、不忽略空白、决策卡片关、不可见字符游程 200')
+    const beforeToggle = forkHarness.calls.length
+    switchButton(forkTree, 'autoContinueOnStop').props.onClick()
+    await flush()
+    assert.deepStrictEqual(
+      forkHarness.calls.slice(beforeToggle).find((call) => call[0] === 'set' && call[1] === 'autoContinueOnStop'),
+      ['set', 'autoContinueOnStop', false],
+      'F：点击自动注入开关应写入 false',
+    )
+    ok('fork 默认值页面：分段表 13 行、检测工具参数开、不忽略空白、自动注入开且无弹窗、不可见字符游程 200')
   }
 
   console.log('\n全部通过：' + passed + ' 项（client 设置页）')
