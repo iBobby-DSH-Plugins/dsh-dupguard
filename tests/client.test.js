@@ -192,36 +192,6 @@ const DICT = {
   noticeSend: '发送继续指令',
   noticeDismiss: '不发送',
   noticeOpen: '打开该会话',
-  sessionGuardView: '查看本会话状态',
-  sessionGuardShort: '本会话守卫',
-  sessionGuardStatusButton: '会话状态',
-  sessionGuardModalClose: '关闭',
-  sessionGuardTitle: '本会话重复守卫',
-  sessionGuardActive: '运行中',
-  sessionGuardDisabled: '已临时关闭',
-  sessionGuardDisable: '临时关闭本会话守卫',
-  sessionGuardEnable: '恢复本会话守卫',
-  sessionGuardModeSimple: '简单',
-  sessionGuardModeTable: '分段表',
-  sessionGuardModeModule: '高级',
-  sessionGuardRuntime: '阈值 {threshold}（{mode}）｜检测窗口 {window}｜最大单元 {maxUnit}',
-  sessionGuardFillerDensity: '填充词密度：{rate} 次/千字符（阈值 {threshold}，观察 {observed} 字符）',
-  sessionGuardFillerNoSample: '填充词密度：暂无采样',
-  sessionGuardFillerDisabled: '填充词密度：填充词监控未开启',
-  sessionGuardFillerHead: '填充词分项（按单项判断；最近采样 {time}｜阈值 {threshold} 次/千字符）',
-  sessionGuardFillerWaiting: '填充词分项（按单项判断；等待推理样本｜阈值 {threshold} 次/千字符）',
-  sessionGuardFillerReached: '已达到阈值',
-  sessionGuardFillerNoPatterns: '未配置填充词',
-  sessionGuardFillerHistory: '最近采样来自历史日志，未保留分项；新一轮推理后会显示每个填充词的密度。',
-  sessionGuardLastStop: '最近截停：{time}',
-  sessionGuardLastFiller: '最近填充词提醒：{time}',
-  sessionGuardNoEvents: '本会话暂无截停或填充词提醒',
-  sessionGuardNote: '仅本会话有效；DSH 重启后恢复默认。',
-  sessionGuardLoading: '读取中…',
-  sessionGuardBusy: '处理中…',
-  sessionGuardUnavailable: '本会话状态通道不可用。',
-  sessionGuardFailed: '操作失败：',
-  sessionGuardClose: '关闭状态',
   noticeSending: '正在发送…',
   noticeEmptyUnit: '（空字符串/纯空白）',
   noticeDecisionTitle: '检测到疑似复读（输出继续）',
@@ -315,28 +285,29 @@ const fakeT = (key) => (DICT[key] === undefined ? key : DICT[key])
 // 注意：故意不提供 connection.api —— 组件不得再依赖它。
 // ---------------------------------------------------------------------------
 const DEFAULTS = {
-  ignoredChars: ['-', '|'],
+  ignoredChars: ['-', '|', '='],
   ignoredSubstrings: [],
-  thresholdMode: 'simple',
-  thresholdByLength: '',
+  thresholdMode: 'table',
+  thresholdByLength: '1:100, 2:51, 3:34, 4:26, 5:21, 6:18, 7:15, 8:14, 12:12, 32:10, 64:8, 128:6, 256:5',
   advancedThresholdFile: '',
   threshold: 10,
   codeBlockMultiplier: 4,
   minUnitLength: 1,
-  maxUnitLength: 80,
+  maxUnitLength: 256,
   detectionWindow: 8192,
-  stripWhitespace: true,
+  whitespaceRun: 200,
+  stripWhitespace: false,
   skipCodeBlocks: true,
   monitorReasoning: true,
   monitorReasoningFillers: false,
   reasoningFillerPatterns: 'hmm, wait, hold on, actually, alternatively, let me',
   reasoningFillerThresholdPerK: 15,
-  monitorToolArguments: false,
+  monitorToolArguments: true,
   notifyOnStop: true,
   systemNotify: false,
   persistStopLog: true,
   stopLogFullContent: false,
-  stopDecision: true,
+  stopDecision: false,
   pauseDecisionOutput: false,
   localNoForcedStop: true,
   localProviderIds: 'ollama,llama.cpp,llamacpp,llama-cpp,lmstudio,lm-studio,localai,vllm,sglang,mlx,tabby,koboldcpp,text-generation-webui',
@@ -346,6 +317,22 @@ const DEFAULTS = {
 }
 // 恢复默认会 unset 客户端声明的全部字段；detectionWindow 已改为派生值，不再由客户端 unset。
 const FIELDS = Object.keys(DEFAULTS).filter((key) => key !== 'detectionWindow')
+
+/**
+ * 本 fork 的默认值（上面的 DEFAULTS）与上游不同；下面的界面用例是按上游默认值下的页面写的
+ * （简单模式、阈值 10、去空白、不检测工具参数、开决策卡片）。harness 默认把这些上游值放进
+ * 「用户层」，页面因此按上游值渲染，用例本身保持不变；fork 默认值下的页面见 F1。
+ */
+const UPSTREAM_UI = {
+  ignoredChars: ['-', '|'],
+  thresholdMode: 'simple',
+  thresholdByLength: '',
+  maxUnitLength: 80,
+  whitespaceRun: 0,
+  stripWhitespace: true,
+  monitorToolArguments: false,
+  stopDecision: true,
+}
 
 /**
  * 从 harness 的注册列表里取设置分节。
@@ -367,7 +354,7 @@ function createHarness(mode = 'legacy', options = {}) {
   const calls = []
   const remoteCalls = []
   const listeners = new Set()
-  const state = { revision: 1, user: {} }
+  const state = { revision: 1, user: options.upstreamLayer === false ? {} : { ...UPSTREAM_UI, ignoredChars: [...UPSTREAM_UI.ignoredChars] } }
   const remoteNs = options.remoteNs === undefined ? 'dupguard' : options.remoteNs
   let writable = options.writable !== false
   let failMutate = options.failMutate === true
@@ -577,140 +564,24 @@ async function main() {
 
   const harness = createHarness()
   plugin.apply(harness.ctx)
-  // 现在注册三个槽位：设置分节 + 会话标题栏入口 + 截停通知浮层。
-  assert.strictEqual(harness.registrations.length, 3, '应注册 settings.section、conversation.session.header.actions 与 shell.overlay 三个槽位')
+  // 只注册两个槽位：设置分节 + 截停通知浮层（本 fork 已移除会话标题栏的守卫开关与会话状态按钮）。
+  assert.deepStrictEqual(
+    harness.registrations.map((item) => item.options.name).sort(),
+    ['settings.section', 'shell.overlay'],
+    '只应注册设置分节与截停通知浮层两个槽位',
+  )
   entry = harness.registrations.find((item) => item.options.name === 'settings.section')
-  assert.ok(entry !== undefined, '应注册 settings.section 槽位，实际：' +
-    harness.registrations.map((item) => item.options.name).join(','))
+  assert.ok(entry !== undefined, '应注册 settings.section 槽位，实际：' + harness.registrations.map((item) => item.options.name).join(','))
   const noticeEntry = harness.registrations.find((item) => item.options.name === 'shell.overlay')
   assert.ok(noticeEntry !== undefined, '应注册 shell.overlay 截停通知浮层')
   assert.strictEqual(noticeEntry.options.id, 'dupguard-stop-notice')
   assert.strictEqual(typeof noticeEntry.component, 'function', '浮层应有组件')
-  const userActionsEntry = harness.registrations.find((item) => item.options.name === 'conversation.session.header.actions')
-  assert.ok(userActionsEntry !== undefined, '应注册会话标题栏状态入口')
-  assert.strictEqual(userActionsEntry.options.id, 'dupguard-session-guard')
-  assert.strictEqual(typeof userActionsEntry.component, 'function', '会话标题栏入口应有组件')
   assert.strictEqual(entry.options.name, 'settings.section')
   assert.strictEqual(entry.options.id, 'dupguard')
   assert.strictEqual(entry.options.order, 25)
   assert.strictEqual(typeof entry.options.label, 'function')
   assert.strictEqual(entry.options.label(), 'nav', 'label 应为注册时本地化的文本 thunk')
   ok('settings.section 槽位注册（id/order/label）')
-
-  // C0.5：用户消息下的本会话状态/临时关闭入口。
-  {
-    const userActionsEntry = harness.registrations.find((item) => item.options.name === 'conversation.session.header.actions')
-    const requests = []
-    const previousFetch = global.fetch
-    let disabled = false
-    const eventTime = new Date(2026, 11, 6, 17, 57, 53).getTime()
-    global.fetch = async (url, init) => {
-      requests.push({ url: String(url), init })
-      const method = init !== undefined && init.method !== undefined ? init.method : 'GET'
-      if (method === 'GET') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            sessionId: 'sess-user-actions',
-            disabled,
-            lastEvent: { kind: 'stop', time: eventTime, decision: 'threshold', count: 10 },
-            fillerPatterns: ['hmm', 'wait', 'hold on'],
-            fillerSample: {
-              rate: 23.4,
-              hitsCount: 5,
-              observedChars: 214,
-              windowChars: 12000,
-              thresholdPerK: 40,
-              time: eventTime,
-              patterns: [
-                { pattern: 'hmm', count: 10, rate: 46.7 },
-                { pattern: 'wait', count: 3, rate: 14.0 },
-              ],
-            },
-            runtime: {
-              threshold: 10,
-              thresholdMode: 'table',
-              detectionWindow: 12000,
-              maxUnitLength: 1000,
-              monitorReasoningFillers: true,
-              reasoningFillerThresholdPerK: 40,
-            },
-          }),
-        }
-      }
-      const body = JSON.parse(String(init.body))
-      disabled = body.disabled === true
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          ok: true,
-          sessionId: body.sessionId,
-          disabled,
-          lastEvent: { kind: 'stop', time: eventTime, decision: 'threshold', count: 10 },
-          fillerPatterns: ['hmm', 'wait', 'hold on'],
-          fillerSample: {
-            rate: 23.4,
-            hitsCount: 5,
-            observedChars: 214,
-            windowChars: 12000,
-            thresholdPerK: 40,
-            time: eventTime,
-            patterns: [
-              { pattern: 'hmm', count: 10, rate: 46.7 },
-              { pattern: 'wait', count: 3, rate: 14.0 },
-            ],
-          },
-          runtime: {
-            threshold: 10,
-            thresholdMode: 'table',
-            detectionWindow: 12000,
-            maxUnitLength: 1000,
-            monitorReasoningFillers: true,
-            reasoningFillerThresholdPerK: 40,
-          },
-        }),
-      }
-    }
-    try {
-      const injected = userActionsEntry.options.inject('sess-user-actions')
-      remount()
-      let tree = render(userActionsEntry.component, { ...injected, sessionId: 'sess-user-actions', messageId: 'msg-1' })
-      assert.ok(textOf(tree).includes(DICT.sessionGuardShort), '会话标题栏应显示守卫入口')
-      await settle()
-      tree = render(userActionsEntry.component, { ...injected, sessionId: 'sess-user-actions', messageId: 'msg-1' })
-      const switchButton = collect(tree, (node) => node.type === 'button' && node.props.role === 'switch')[0]
-      assert.ok(switchButton !== undefined, '应提供本会话守卫开关')
-      assert.strictEqual(switchButton.props['aria-checked'], true, '默认应为开启')
-      buttonByText(tree, DICT.sessionGuardStatusButton).props.onClick()
-      await settle()
-      tree = render(userActionsEntry.component, { ...injected, sessionId: 'sess-user-actions', messageId: 'msg-1' })
-      const text = textOf(tree)
-      assert.ok(text.includes(DICT.sessionGuardTitle), '弹窗应显示本会话状态标题')
-      assert.ok(text.includes('阈值 10（分段表）｜检测窗口 12000｜最大单元 1000'), '应显示当前生效参数')
-      assert.ok(text.includes('填充词分项'), '弹窗应显示填充词分项')
-      assert.ok(text.includes('hmm') && text.includes('46.7 / 40'), '应显示单项密度和阈值')
-      assert.ok(text.includes(DICT.sessionGuardFillerReached), '达到阈值的单项应标记')
-      assert.ok(text.includes('wait') && text.includes('14.0 / 40'), '应显示其他单项')
-      assert.ok(text.includes('hold on') && text.includes('0.0 / 40'), '未命中的配置项应显示 0')
-      assert.ok(text.includes('2026-12-06 17:57:53'), '最近事件应包含日期和时分秒')
-      assert.ok(text.includes(DICT.sessionGuardNote), '应提示仅本会话有效')
-      const toggle = collect(tree, (node) => node.type === 'button' && node.props.role === 'switch')[0]
-      toggle.props.onClick()
-      await settle()
-      tree = render(userActionsEntry.component, { ...injected, sessionId: 'sess-user-actions', messageId: 'msg-1' })
-      assert.strictEqual(collect(tree, (node) => node.type === 'button' && node.props.role === 'switch')[0].props['aria-checked'], false, '关闭后开关应为关闭')
-      assert.ok(textOf(tree).includes(DICT.sessionGuardDisabled), '弹窗应显示已临时关闭')
-      const post = requests.find((request) => request.init !== undefined && request.init.method === 'POST')
-      assert.ok(post !== undefined, '切换应 POST 会话状态路由')
-      assert.strictEqual(JSON.parse(String(post.init.body)).disabled, true, '应请求临时关闭')
-      ok('会话标题栏入口：守卫开关 + 状态弹窗（共享会话状态）')
-    } finally {
-      global.fetch = previousFetch
-    }
-  }
 
   props = entry.options.inject()
   assert.strictEqual(props.api, undefined, 'props 不应再暴露 connection.api')
@@ -1072,10 +943,21 @@ async function main() {
   assert.strictEqual(unsets.length, FIELDS.length, '恢复默认应 unset 全部字段，实际：' + unsets.join(','))
   assert.deepStrictEqual(harness.state.user, {}, '用户层应被清空')
   assert.ok(statusText(tree).indexOf('saved') !== -1, '恢复默认后应显示已保存')
-  assert.deepStrictEqual(chipTexts(tree), ['-', '|'], '白名单应回到默认')
-  assert.strictEqual(numberInput(tree, 'threshold').props.value, '10', '阈值应回到默认')
-  assert.strictEqual(autoWindowText(tree), '3200', '派生窗口应按默认参数显示 3200')
+  assert.deepStrictEqual(chipTexts(tree), DEFAULTS.ignoredChars, '白名单应回到代码默认值（本 fork 为 -, |, =）')
+  // 「代码默认值」是本 fork 的默认值：恢复后页面回到分段表模式，不再是上面的上游用户层。
+  assert.strictEqual(collect(tree, (node) => node.type === 'select')[0].props.value, 'table', '恢复默认后应回到 fork 默认的分段表模式')
+  assert.strictEqual(numberInput(tree, 'whitespaceRun').props.value, '200', '不可见字符游程应回到 fork 默认值')
+  assert.strictEqual(autoWindowText(tree), '5120', '派生窗口应按 fork 默认参数显示 5120')
   ok('恢复默认逐字段 unset 并回到代码默认值')
+  // 恢复默认后页面停在 fork 的代码默认值；后面的用例（C10 / C11）仍是按上游值写的页面；
+  // 用控制器把上游用户层写回去（与真实用户在设置页里逐项改回上游取值等效）。
+  for (const [key, value] of Object.entries(UPSTREAM_UI)) {
+    await harness.controller.set(key, Array.isArray(value) ? [...value] : value)
+  }
+  await settle()
+  tree = rerender() // 第一帧：同步逻辑触发 setForm
+  tree = rerender() // 第二帧：应用 setForm 结果（真实 React 会自动重渲，桩需手动）
+  assert.strictEqual(collect(tree, (node) => node.type === 'select')[0].props.value, 'simple', '写回上游用户层后应回到简单模式')
 
   // ---- D：DSH ≥ 0.1.7 的 remote.settings 通道（settingsScope 已被移除） ----
   {
@@ -1087,6 +969,9 @@ async function main() {
       '静态依赖只应放各版本都有的服务',
     )
 
+    // 上一节「恢复默认」后页面停在代码默认值（本 fork 为分段表模式）；重挂载清掉表单槽位，
+    // 否则旧表单会在这台新 harness 的第一帧里串进来（真实 React 不会跨实例复用状态，桩会）。
+    remount()
     const remote = createHarness('remote')
     plugin.apply(remote.ctx)
     assert.strictEqual(sections(remote).length, 1, '只有 remote.settings 时也应注册设置分节')
@@ -1143,7 +1028,9 @@ async function main() {
     const unsetFields = resetOps.filter((op) => op.op === 'unset').map((op) => op.path[0])
     assert.strictEqual(unsetFields.length, FIELDS.length, '恢复默认应 unset 全部字段，实际：' + unsetFields.join(','))
     assert.deepStrictEqual(remote.state.user, {}, '用户层应被清空')
-    assert.strictEqual(numberInput(view, 'threshold').props.value, '10', '恢复默认后应回到代码默认值')
+    // 代码默认值是本 fork 的默认值：恢复后回到分段表模式。
+    assert.strictEqual(collect(view, (node) => node.type === 'select')[0].props.value, 'table', '恢复默认后应回到 fork 默认的分段表模式')
+    assert.strictEqual(numberInput(view, 'whitespaceRun').props.value, '200', '恢复默认后不可见字符游程应为 200')
     ok('新版 remote.settings：数值写入与恢复默认（unset）')
 
     // 写失败：显示错误并回读宿主真实状态
@@ -1163,6 +1050,7 @@ async function main() {
     ok('新版 remote.settings：写失败回读宿主状态并提示宿主原始原因')
 
     // 冲突（revision 过期）：回读后自动重试一次即可成功
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const conflicted = createHarness('remote', { failOnce: true })
     plugin.apply(conflicted.ctx)
     const conflictedEntry = sections(conflicted)[0]
@@ -1179,6 +1067,7 @@ async function main() {
     ok('新版 remote.settings：revision 冲突自动回读并重试')
 
     // 首次写入发生在 describe 完成之前时，必须先补一次 describe，否则命名空间还是初始值。
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const race = createHarness('remote')
     plugin.apply(race.ctx)
     const raceEntry = sections(race)[0]
@@ -1192,6 +1081,7 @@ async function main() {
     ok('新版 remote.settings：describe 未完成即写入时命名空间仍正确')
 
     // 命名空间带组合前缀（0.1.7 实测为 include:dupguard）时仍应命中
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const prefixed = createHarness('remote', { remoteNs: 'include:dupguard' })
     plugin.apply(prefixed.ctx)
     const prefixedEntry = sections(prefixed)[0]
@@ -1206,6 +1096,7 @@ async function main() {
     ok('命名空间带组合前缀（include:dupguard）时仍能命中')
 
     // 命名空间确实缺失时：显示不可用提示 + 诊断文本（便于截图定位）
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const missing = createHarness('remote', { rowMissing: true })
     plugin.apply(missing.ctx)
     const missingEntry = sections(missing)[0]
@@ -1228,6 +1119,7 @@ async function main() {
 
   // ---- E：完全没有设置服务（无头 / 未知版本）时插件仍须激活 ----
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const bare = createHarness('none')
     plugin.apply(bare.ctx)
     assert.strictEqual(sections(bare).length, 1, '无设置服务时仍应注册设置分节（不得 pending）')
@@ -1242,6 +1134,7 @@ async function main() {
 
   // ---- F：只有点号键暴露（服务面形态差异）时仍能接上 ----
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const dotted = createHarness('remote-dotted')
     plugin.apply(dotted.ctx)
     const dottedEntry = sections(dotted)[0]
@@ -1341,7 +1234,7 @@ async function main() {
     assert.strictEqual(fileInput(), undefined, 'simple 模式不显示模块路径')
     assert.ok(collect(tree, (node) => node.props.id === 'dg-threshold')[0] !== undefined, '简单模式应显示基础阈值')
     assert.ok(collect(tree, (node) => node.props.id === 'dg-maxUnitLength')[0] !== undefined, '简单模式应显示最大单元长度')
-    assert.strictEqual(collect(tree, (node) => node.props.className === 'dg-num').length, 6, '简单模式应有 6 个数值项（4 个检测参数 + 2 个决策参数）')
+    assert.strictEqual(collect(tree, (node) => node.props.className === 'dg-num').length, 7, '简单模式应有 7 个数值项（4 个检测参数 + 不可见字符游程 + 2 个决策参数）')
 
     // 切到分段表模式：写入模式 + 显示 1 行（起始 1 / 终止 80 / 次数 10）+ 最大单元长度改为只读派生
     before = harness.calls.length
@@ -1364,8 +1257,8 @@ async function main() {
       '分段表模式不应再有最小单元长度输入框（起始固定为 1）',
     )
     assert.strictEqual(
-      collect(tree, (node) => String(node.props.className) === 'dg-num').length, 3,
-      '分段表模式应剩代码块倍数与 2 个决策参数（表格单元格用 dg-num dg-cell）',
+      collect(tree, (node) => String(node.props.className) === 'dg-num').length, 4,
+      '分段表模式应剩代码块倍数、不可见字符游程与 2 个决策参数（表格单元格用 dg-num dg-cell）',
     )
     assert.strictEqual(autoMaxUnitText(tree), '80', '派生值应显示在底部诊断行（末行终止 80）')
     assert.strictEqual(collect(tree, (node) => node.props.id === 'dg-threshold')[0], undefined, 'table 模式不应显示基础阈值')
@@ -1493,6 +1386,7 @@ async function main() {
 
   // C12：旧写法 `*:次数` 迁移为表格末行（终止 = 文档 maxUnitLength）
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const migrated = createHarness('legacy')
     migrated.state.user.thresholdMode = 'table'
     migrated.state.user.thresholdByLength = '1:20, 2:15, *:3'
@@ -1512,6 +1406,7 @@ async function main() {
 
   // C14：高级模式标注为实验性 + 风险确认弹窗（对齐 DSH「完全权限」弹窗：勾选后才可确认）
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const risk = createHarness('legacy')
     plugin.apply(risk.ctx)
     await flush()
@@ -1611,6 +1506,7 @@ async function main() {
 
   // C13：冗余开关收敛 —— skipCodeBlocks=false ≡ 倍数 1，设置页只保留倍数
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const legacy = createHarness('legacy')
     legacy.state.user.skipCodeBlocks = false // 老配置：显式关掉了分档
     plugin.apply(legacy.ctx)
@@ -1647,6 +1543,7 @@ async function main() {
     )
 
     // 4) 新配置（用户层没有该键）不产生多余 unset
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const clean = createHarness('legacy')
     plugin.apply(clean.ctx)
     await flush()
@@ -1839,6 +1736,7 @@ async function main() {
 
   // C15：截停通知浮层（shell.overlay，root 作用域）——与当前打开的会话无关，  // 至少显示工作区 / 会话名称 / 重复的字符串，并由用户决定是否发送继续指令。
   {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
     const noticeHarness = createHarness()
     plugin.apply(noticeHarness.ctx)
     const noticeEntry = noticeHarness.registrations.find((item) => item.options.name === 'shell.overlay')
@@ -2254,6 +2152,7 @@ async function main() {
     //     且每个字段必须落在正确的组里（回归：曾经"阈值"与"模式"分居两组、白名单占据首屏）。
     {
       // 用独立 harness：主 harness 被前面用例改过状态（模式已不是 simple）
+      remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
       const orderHarness = createHarness()
       plugin.apply(orderHarness.ctx)
       await flush()
@@ -2337,6 +2236,7 @@ async function main() {
 
     // 12) 关闭通知后不再显示「继续指令内容」（该字段此时永不使用）
     {
+      remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
       const offHarness = createHarness()
       offHarness.state.user.notifyOnStop = false
       plugin.apply(offHarness.ctx)
@@ -2373,6 +2273,7 @@ async function main() {
       }
       global.Notification = FakeNotification
       try {
+        remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
         const systemHarness = createHarness()
         plugin.apply(systemHarness.ctx)
         await flush()
@@ -2517,6 +2418,7 @@ async function main() {
       FakeNotification.permission = 'granted'
       global.Notification = FakeNotification
       try {
+        remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
         const testHarness = createHarness()
         testHarness.state.user.notifyOnStop = true
         testHarness.state.user.systemNotify = true
@@ -2540,6 +2442,29 @@ async function main() {
       }
       ok('设置页：发送测试通知按钮（点击即弹，tag=dupguard-test）')
     }
+
+  // ---- F：本 fork 默认值下的页面（用户层为空；上面的用例都挂在上游用户层上） ----
+  {
+    remount() // 新实例从干净的状态槽位开始（桩不会像真实 React 那样按实例隔离 state）
+    const forkHarness = createHarness('legacy', { upstreamLayer: false })
+    plugin.apply(forkHarness.ctx)
+    await flush()
+    const forkEntry = sections(forkHarness)[0]
+    const forkTree = render(forkEntry.component, forkEntry.options.inject())
+    assert.strictEqual(collect(forkTree, (node) => node.type === 'select')[0].props.value, 'table', 'F：默认应为分段表模式')
+    assert.deepStrictEqual(chipTexts(forkTree), ['-', '|', '='], 'F：默认字符白名单应含等号')
+    assert.strictEqual(switchButton(forkTree, 'monitorToolArguments').props['aria-checked'], true, 'F：默认检测工具调用参数')
+    assert.strictEqual(switchButton(forkTree, 'stripWhitespace').props['aria-checked'], false, 'F：默认不忽略空白')
+    assert.strictEqual(switchButton(forkTree, 'stopDecision').props['aria-checked'], false, 'F：默认命中即停（决策卡片关闭）')
+    assert.strictEqual(numberInput(forkTree, 'whitespaceRun').props.value, '200', 'F：不可见字符游程默认 200')
+    assert.strictEqual(autoWindowText(forkTree), '5120', 'F：派生窗口应为 5120')
+    assert.strictEqual(warnText(forkTree), null, 'F：默认参数下不应有窗口提示')
+    const forkRowEnds = collect(forkTree, (node) => /^dg-row-end-\d+$/.test(String(node.props && node.props.id))).map((node) => String(node.props.value))
+    assert.strictEqual(forkRowEnds.length, 13, 'F：默认分段表应有 13 行，实际行数：' + forkRowEnds.length)
+    assert.deepStrictEqual(forkRowEnds.slice(0, 8), ['1', '2', '3', '4', '5', '6', '7', '8'], 'F：前 8 行的终止值应为 1–8')
+    assert.strictEqual(forkRowEnds[12], '256', 'F：末行终止值应为 256')
+    ok('fork 默认值页面：分段表 13 行、检测工具参数开、不忽略空白、决策卡片关、不可见字符游程 200')
+  }
 
   console.log('\n全部通过：' + passed + ' 项（client 设置页）')
 }

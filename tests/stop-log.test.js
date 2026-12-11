@@ -11,6 +11,8 @@
 // ============================================================================
 
 process.env.DSH_DUPGUARD_STOP_LOG = 'off'
+// 本 fork 的默认值与上游不同；这些用例描述的是上游默认值下的行为，先整体还原（fork 默认值见 tests/fork.test.js）。
+process.env.DSH_DUPGUARD_UPSTREAM_DEFAULTS = '1'
 // 避免开发机环境变量影响断言；脱敏模式在用例里显式注入。
 process.env.DSH_DUPGUARD_STOP_LOG_REDACT = '0'
 
@@ -614,12 +616,12 @@ async function main() {
 
   await test('DSH 0.2.2 兼容：schema 就绪后回填 runtime.Config', () => {
     // DSH 0.2.2 的 loader 只读一次 Config；这里模拟运行中的 fiber runtime 初始为空，
-    // plugin.apply 应在 schema 可用时把真实的 28 字段 schema 写回 runtime.Config。
+    // plugin.apply 应在 schema 可用时把真实的 29 字段 schema 写回 runtime.Config。
     const { ctx } = makeCtx({})
     ctx.fiber = { runtime: { Config: undefined } }
     plugin.apply(ctx, {})
     assert.strictEqual(typeof ctx.fiber.runtime.Config, 'function')
-    assert.strictEqual(Object.keys(ctx.fiber.runtime.Config.dict).length, 28)
+    assert.strictEqual(Object.keys(ctx.fiber.runtime.Config.dict).length, 29)
   })
 
   console.log('')

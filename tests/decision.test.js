@@ -19,6 +19,8 @@ const path = require('node:path')
 // 与开发机环境隔离：不读真实 profile / 不写真实截停日志。
 process.env.DSH_PROFILE_DIR = path.join(os.tmpdir(), 'dupguard-decision-test-profile')
 process.env.DSH_DUPGUARD_STOP_LOG = 'off'
+// 本 fork 的默认值与上游不同；这些用例描述的是上游默认值下的行为，先整体还原（fork 默认值见 tests/fork.test.js）。
+process.env.DSH_DUPGUARD_UPSTREAM_DEFAULTS = '1'
 delete process.env.DSH_DUPGUARD_DECISION
 
 const engine = require('../lib/engine.js')

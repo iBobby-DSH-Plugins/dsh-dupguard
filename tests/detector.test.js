@@ -33,6 +33,8 @@ const { spawnSync } = require('node:child_process')
 delete process.env.DSH_PROFILE_DIR
 // 截停持久化日志会写真实 ~/.dsh/dupgard/stops.jsonl：测试统一关闭（stop-log.test.js 单独验证）。
 process.env.DSH_DUPGUARD_STOP_LOG = 'off'
+// 本 fork 的默认值与上游不同；这些用例描述的是上游默认值下的行为，先整体还原（fork 默认值见 tests/fork.test.js）。
+process.env.DSH_DUPGUARD_UPSTREAM_DEFAULTS = '1'
 const assert = require('node:assert')
 
 // 以 lib/index.js 为根解析相对依赖：入口拆分后 lib/index.js 会 require('./settings') 等，
@@ -1602,7 +1604,7 @@ async function runConfigSuite(entry) {
     // 一个 entry 若没有任何 volatile 字段，describe() 会整个跳过它（0.1.7 设置页因此拿不到命名空间）。
     const dict = plugin.Config.dict ?? {}
     const fieldKeys = Object.keys(dict)
-    assert.strictEqual(fieldKeys.length, 28, 'Config 应声明 28 个字段，实际：' + fieldKeys.join(','))
+    assert.strictEqual(fieldKeys.length, 29, 'Config 应声明 29 个字段（含本 fork 的 whitespaceRun），实际：' + fieldKeys.join(','))
     for (const key of fieldKeys) {
       assert.strictEqual(
         dict[key].meta !== undefined && dict[key].meta.volatile === true,
@@ -1617,7 +1619,7 @@ async function runConfigSuite(entry) {
       [0xEF, 0xBB, 0xBF],
       'package.json 不得带 UTF-8 BOM（插件管理器严格 JSON.parse 会拒绝安装）',
     )
-    console.log('  ✓ Config schema 默认值与边界（28 个字段全部 volatile；package.json 无 BOM）')
+    console.log('  ✓ Config schema 默认值与边界（29 个字段全部 volatile；package.json 无 BOM）')
     passed++
   }
 
@@ -1655,7 +1657,7 @@ async function runConfigSuite(entry) {
     const payload = JSON.parse(lines[lines.length - 1])
     assert.strictEqual(payload.first, 'undefined', '竞态发生时首次读取 Config 应允许为空')
     assert.strictEqual(payload.later, 'function', '竞态结束后再次读取 Config 应自愈为 schema')
-    assert.strictEqual(payload.keys, 28, '自愈后的 schema 仍应声明 28 个字段')
+    assert.strictEqual(payload.keys, 29, '自愈后的 schema 仍应声明 29 个字段')
     console.log('  ✓ Config 访问器：启动期 schemastery 竞态后自动恢复命名空间')
     passed++
   }
