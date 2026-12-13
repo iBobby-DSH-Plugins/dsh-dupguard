@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-本 fork 默认检测工具调用参数和连续不可见字符，按重复片段长度决定阈值。命中后直接截停，常驻插件会向当前会话注入纠正提示。设置页可调整检测策略和查看最近记录。
+本 fork 默认检测工具调用参数和连续不可见字符，按重复片段长度决定阈值。命中后直接截停，常驻插件会向当前会话注入纠正提示。
 
 ## 兼容性
 
@@ -16,7 +16,7 @@
 dsh plugin --profile web add github:iBobby-DSH-Plugins/dsh-dupguard
 ```
 
-Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH-Plugins/dsh-dupguard.git`。本 fork 与上游使用同一包名和设置命名空间，只安装一份。重启宿主后，在设置页查看「重复输出守卫」和最近记录。
+Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH-Plugins/dsh-dupguard.git`。本 fork 与上游使用同一包名和设置命名空间，只安装一份。
 
 ## 本仓库：按本机事故裁剪的 fork
 
@@ -70,28 +70,36 @@ Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH
 - **模板 1（每次截停都注入）**：明确要求停止重复（可见转义控制与零宽字符），并提示在 `run_code` 中用 JS 构造（如 `'\t'.repeat(n)`）；**仅在重复空格时**附带 `.padStart(width)` 与 `.padEnd(width)`。
 - **模板 2（同一上下文首次截停附带）**：附带 3 组完整 `run_code` 示例（定长重复与对齐、多行统一缩进、从 `tools.read` 复用原行与缩进）。同一会话在上下文压缩前再次触发重复不再重复注入模板 2；监听 `session/event` 观察到上下文压缩完成（`compaction/end` 或替换型 `surfaceOp`）后重置，下次触发重复重新附带模板 2（宿主重启时回查请求消息列表判断是否仍存在未压缩的模板 2）。
 
-**界面裁剪**：本 fork 移除了会话标题栏（顶部）的「本会话守卫」开关与「会话状态」按钮，也移除了 `shell.overlay` 截停通知浮层与弹窗相关开关；设置页（含最近日志查看）是唯一前端入口。
+本 fork 不注册客户端设置页、标题栏控件或通知浮层。
 
 **同步上游**：上游远端已配置为 `upstream`，`git fetch upstream && git merge upstream/<branch>` 后执行 `npm run build:host` 重新生成 `plugin/host.js`，再跑 `npm test`。
 
 ## 配置
 
-常驻插件以 `lib/engine.js` 的 `FORK_DEFAULTS` 为准。通过设置页调整检测参数。下表中的旧通知选项仅描述引擎配置，本 fork 不注册通知浮层或决策卡片。动态入口不含设置页或自动恢复流程。
+编辑当前 Profile 下的 `cordis.patch.yml`。如果已有 `dupguard` 条目，合并到现有配置中。以下示例采用默认值。
+
+```yaml
+- id: dupguard
+  config:
+    monitorToolArguments: true
+    whitespaceRun: 200
+```
+
 
 | 配置项 / Option | 默认 / Default | 说明 / Description |
 | --- | --- | --- |
-| `threshold` | `10` | 触发阈值，`>=` 语义（简单模式下第 10 次重复出现时截停）。范围 2–1000。**仅简单模式在设置页显示**；`table`/`module` 下只作兜底与回退值 |
-| `thresholdMode` | `'table'` | `simple` 固定阈值 / `table` 分段表 / `module` **高级模式（实验性，选中时弹出安全确认）**（设置页下拉）。`simple` 不建表、走原有快路径 |
-| `thresholdByLength` | `FORK_DEFAULTS` | `table` 模式的分段表：设置页为**三列表格**（起始只读 / 终止 / 次数，1–16 行；起始首行 1、其后 = 上一行终止 + 1），存储仍为 `"<终止>:<次数>[, …]"`，例 `1:40, 2:30, 8:12`。**末行终止 = 最大检测长度**；旧写法 `*:<次数>` 仍兼容（迁移为末行） |
-| `advancedThresholdFile` | `''` | **实验性**：`module` 模式的 JavaScript 文件路径，导出 `repeatCount(length) -> count`（同步）。该文件在宿主进程内执行，选中高级模式时会弹出安全确认；详见「高级用法」 |
+| `threshold` | `10` | 简单模式下的重复次数阈值（2–1000），其他模式用作回退。 |
+| `thresholdMode` | `'table'` | `simple` 固定次数、`table` 分段表、`module` 实验性模块。 |
+| `thresholdByLength` | `FORK_DEFAULTS` | 按长度上限指定次数，例如 `1:40, 2:40, *:10`。 |
+| `advancedThresholdFile` | `''` | 仅使用可信的本地 JavaScript 文件。宿主直接运行其导出的 `repeatCount(length)`。 |
 | `minUnitLength` | `1` | 最小重复单元长度，范围 1–4096。**表格模式下为派生值**：等于表格起始（固定 1），由插件写回文档、不可手填 |
 | `maxUnitLength` | `256` | 最大重复单元长度，范围 1–8192。**表格模式下为派生值**：等于末行「终止」，由插件写回文档、不可手填 |
 | `detectionWindow` | 自动 | **派生值（只读）**：由插件计算并写回文档，手填值被忽略；公式见「检测窗口（自动推导）」 |
-| `skipCodeBlocks` | `true` | 代码区域分档总开关。**⚠ 设置页已隐藏：`false` ≡ `codeBlockMultiplier: 1`**，请改用倍数表达；老配置里的该键仍按原语义生效，**改动倍数时会自动清除它** |
-| `codeBlockMultiplier` | `4` | **代码区域（围栏 / 行内 / 缩进）内统一**的阈值倍数，设置页标签为「代码内阈值倍数」。三档：**≥2** 按「阈值 × 倍数」判定（越大越不易误杀，也越晚兜住失控）；**1** 与区域外同样严格；**0** 完全不检测区域内（且区域两侧不拼接）。范围 0–100 |
+| `skipCodeBlocks` | `true` | 设为 false 等价于将代码区域倍数设为 1。 |
+| `codeBlockMultiplier` | `4` | 代码区域阈值倍数，详见下文。 |
 | `stripWhitespace` | `false` | 检测前移除空白 / 换行，识别 `x x x`、`x\nx\nx` 这类带分隔符的复读 |
-| `ignoredChars` | `['-', '\|', '=']` | 逐字符白名单（Markdown 表格分隔行不计入）。条目必须**是单个字符**（按 Unicode 码点）；多字符 / 空条目运行时丢弃并告警。**设置页与下一个字段共用一个输入框** |
-| `ignoredSubstrings` | `[]` | **片段白名单（多字符）**：整段字面量匹配（区分大小写、不支持正则），命中时**先整段剔除**，再走去空白与逐字符规则，长片段优先。每项 ≤ 64 码点、最多 64 项。**代价**：跨增量匹配需每块保留（最长片段 − 1）个字符不参与检测。**设置页与上一个字段共用一个输入框**：填 1 个码点且非空白 ⇒ 自动进 `ignoredChars`，其余（多字符片段、单字符空白）⇒ 自动进 `ignoredSubstrings`；多个条目用空格 / 逗号分隔（`- \|` 加两条，`-\|` 是一个片段） |
+| `ignoredChars` | `['-', '\|', '=']` | 忽略的单个 Unicode 字符列表。 |
+| `ignoredSubstrings` | `[]` | 忽略的字面片段，区分大小写，优先剔除长片段。每项最多 64 个码点，最多 64 项。 |
 | `monitorReasoning` | `true` | 同时检测思考（reasoning）文本；只检测可见输出时置 `false` |
 | `monitorReasoningFillers` | `false` | 思维链填充词提醒总开关；默认关闭，开启后只提醒、不截停 |
 | `reasoningFillerPatterns` | `hmm, wait, hold on, actually, alternatively, let me` | 仅检测此列表中的字面量；逗号/换行/分号分隔，最多 16 项、每项 64 码点，大小写不敏感；英文按词边界（`wait` 不会命中 `await`）；留空表示不检测 |
@@ -101,7 +109,7 @@ Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH
 | `notifyOnStop` | `false` | 截停时是否弹出全局通知（见下一节）。关掉只是不再弹通知，截停行为不变 |
 | `systemNotify` | `false` | 截停或思维链填充词提醒时是否**同时发一条系统通知**（浏览器 Notification → Windows 右下角 / macOS 通知中心）。只在 DSH 页面**不在前台**时弹（标签页在后台、窗口最小化，或窗口失焦）；标题和正文都是固定文案（不含工作区路径、会话名、pattern 与重复内容）；首次打开开关时请求浏览器授权。需要 DSH 网页处于打开状态（后台标签页即可） |
 | `persistStopLog` | `true` | 是否把**实际截停**写入 `~/.dsh/dupgard/stops.jsonl`、把**允许继续**写入同目录 `allows.jsonl`、把**填充词提醒**写入同目录 `fillers.jsonl`、把**最新会话密度**写入同目录 `session-density.json`（日志超过 2MB 自动轮转；**仅 npm/常驻版可用**，四个文件共用一个开关）。日志**默认脱敏**（不写重复内容/会话标题/工作区路径/填充词 pattern）；`DSH_DUPGUARD_STOP_LOG_REDACT=0` 才记录完整内容；密度缓存只保存密度与配置的填充词，不受字段脱敏影响。环境变量 `DSH_DUPGUARD_STOP_LOG=off` 是更高优先级的总开关。详见「截停与允许继续记录」 |
-| `stopLogFullContent` | `false` | 是否在持久化日志中记录完整重复文本、会话标题、工作区路径、白名单与填充词 pattern；仅排查时开启。环境变量 `DSH_DUPGUARD_STOP_LOG_REDACT` 优先级更高（显式 `1` 强制脱敏，显式 `0` 强制完整）。设置页只读「最近记录」也按当前模式清洗旧完整记录 |
+| `stopLogFullContent` | `false` | 启用后日志包含完整内容和路径。仅在本机排查时启用。 |
 | `stopDecision` | `false` | 阈值决策卡片总开关。开启且通知通道可用时，命中阈值只发通知、**不暂停输出**；由用户选择立即截停/允许继续。关闭 → 沿用「阈值即停」 |
 | `pauseDecisionOutput` | `false` | **暂停显示**（可选，仅适用于保留通知通道的上游实现）：命中所在数据块先不显示，等用户决定；模型端计算不会真正暂停。适合本地大块/突发模型 |
 | `localNoForcedStop` | `true` | **本地模型默认不强制截停**：provider 命中下一行的本地列表时只弹决策卡片提醒，**不自动截停**；仍可手动「立即截停」。关闭后本地模型也按「阈值 × 倍数」自动停；无通知通道时命中也不截停 |
@@ -120,17 +128,13 @@ Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH
 **优先级与回退链**：`module` 加载成功 ⇒ 用模块；`module` 失败 ⇒ **基础 `threshold`**（告警一次，不静默回落到分段表）；
 `table` 逐项查表 ⇒ 未覆盖用 `*` ⇒ 否则 `threshold`。
 
-**分段表模式**：候选区间完全由表格决定——**最小单元长度固定为 1、最大单元长度 = 末行终止**，两者都是派生值
-（写回文档、只在设置页底部诊断行显示）；该分页里唯一可编辑的数值是「代码块内阈值倍数」。需要更多台阶（> 16 行）、
-非单调规则或按公式计算（如 `max(3, ceil(200/p))`）时才必须改用模块。
+分段表的最小单元长度为 1，最大单元长度取末行上限。
 
 **模块模式（实验性）**：入参是**清洗后**的单元长度（Unicode 码点），返回所需连续重复次数
 （整数 2–1000；< 2 或非整数 ⇒ 该长度不判定）；必须同步返回。宿主启动与设置变更时会打印「次数策略」摘要
 （模式、覆盖长度数、次数区间、最长跨度），据此确认是否真的生效。
 
-> **设置为实验性功能**：下拉里显示为「高级模式（实验性）」。**从其它模式切到高级模式时会弹出风险确认**
-> （与 DSH 的「完全权限」弹窗同一模式）：必须勾选「我已了解风险，并愿意继续」才能点「启用高级模式」；
-> 取消则保持原模式、不写入任何设置。已处于高级模式时重复选择不再弹窗，离开后再次进入会重新弹窗。
+
 
 > ⚠ **安全提示**：模块文件在 **DSH 宿主进程内执行**，拥有与 DSH 相同的权限——可读写文件、发起网络请求或执行
 > 任意代码；插件**无法校验文件内容**，请只指向自己完全信任的来源。扩展名不限：`.js` / `.cjs` 最稳妥；
@@ -146,9 +150,7 @@ Desktop 可在插件管理器中添加 Git 仓库 `https://github.com/iBobby-DSH
 | 单行表格 `N:C` ≡ 简单模式 `threshold: C` + `maxUnitLength: N` | 单行表格的候选区间就是 1..N、次数恒为 C，窗口派生值也相同 |
 | 常量模块 `() => C` ≡ 简单模式（阈值 C） | 模块只是把次数表达成函数 |
 | 阶梯模块 ≡ 分段表 | 表格最多 16 行且必须连续覆盖；需要更多台阶、非单调规则或按公式计算时才必须用模块 |
-| 单字符 `ignoredSubstrings` 条目 ≡ `ignoredChars` 条目 | 对单个非空白字符两者**检出结果相同**（剔除以字符为单位，先剔片段还是先去空白不影响结果），因此**设置页只给一个输入框**：1 码点且非空白自动进字符表，其余自动进片段表；字符表是默认开启的便捷项，片段表额外支持多字符片段 |
-| `thresholdByLength` 里的 `*:<次数>` | 仅兼容手改配置：设置页只产生连续覆盖的表格（不会写 `*`） |
-| `detectionWindow` 手填值 | 会被派生值覆盖（宿主不读它），设置页已不再提供输入 |
+| `detectionWindow` | 由宿主自动计算。 |
 
 **该用哪个**：一个阈值就够 → **简单模式**；几条阶梯又不想写代码 → **分段表**；按公式 / 非单调 / 长平台期 →
 **高级模式（实验性，需通过安全确认）**。
@@ -185,7 +187,6 @@ npm run sandbox:selftest                        # 六个内置样例的预期结
 - **行尾兼容 CRLF**：`\r` 视为空白（不计入缩进），因此 `\r\n` 文档里的围栏结束行、空行与缩进代码块都按行正确判定；
 - 行内区需要**有界保留**（开启符之后最多 256 字符不发射），因此超过 256 字符的单行行内代码会被按普通文本判定
   （已知限制，见下文）；未闭合反引号会在宿主日志告警一次；
-- 老配置若显式设过 `skipCodeBlocks: false`，设置页会在倍数行下方提示一次（等价于倍数 1）。
 
 ## 检测窗口（自动推导）
 
@@ -203,12 +204,7 @@ value      = clamp(required, 64, 1048576)
 - 倍数为 `0`（块内完全不检测）时按 1 计；
 - 策略模式示例：`1:20,2:15,10:10,20:5,*:3` + 最大单元 1000 + 倍数 0 → **3000**（`*:3 × 1000`），
   而不是 `10 × 1000 = 10000`；
-- 结果夹到 **64–1048576**；被夹住时设置页单独显示「⚠ 自动窗口需要 N 字符，已达上限 …」，此时请降低阈值 / 代码块倍数 /
-  最大单元长度（或策略跨度）——窗口本身不是可调项；
-- 三个派生值是 `detectionWindow`、表格模式下的 `minUnitLength`（= 1）与 `maxUnitLength`（= 末行终止），每次生效都会
-  **写回设置文档**，因此配置文件与界面显示的是一致的真实生效值；
-- 设置页不提供输入框、也不单独占行（不可编辑的值占位只会让界面变吵），数值并入底部诊断行：`table` 模式显示
-  「自动派生：检测窗口 9000 · 最大重复单元长度 1000（末行决定）」，`module` 模式显示宿主写回文档的窗口值。
+- 窗口限制在 64–1048576 字符。估算值超出上限时，可降低阈值、代码块倍数或最大单元长度。
 
 ## 工作原理
 
@@ -243,9 +239,7 @@ npm/常驻版会写三个 JSONL 文件（截停与允许继续字段/格式相�
 
 - 设置了 `DSH_HOME` 时都写到 `$DSH_HOME/dupgard/`；web 与 desktop profile 共用同一份日志。
 - `DSH_DUPGUARD_STOP_LOG=<路径>` 可改截停日志位置；允许继续/填充词日志和密度缓存固定写到该文件同目录的 `allows.jsonl` / `fillers.jsonl` / `session-density.json`。`DSH_DUPGUARD_STOP_LOG=off` 同时关闭四个文件（`0` / `false` / `no` 同义）。
-- 设置页「通知与日志」分页末尾有「**记录截停/允许继续/填充词日志**」开关（`persistStopLog`，默认开启），**同时控制三个日志文件与密度缓存**；环境变量 `DSH_DUPGUARD_STOP_LOG` 是**更高优先级的总开关**。下方「**记录完整内容（隐私风险）**」（`stopLogFullContent`）控制日志是否写完整文本/pattern；开启前会弹出与高级模式一致的风险确认框（警示、勾选、取消/确认），未开启时最近记录只显示摘要。
-- 设置页同一分页内可直接查看 `stops.jsonl`、`allows.jsonl` 与 `fillers.jsonl` 的最近记录（各最多 10 条）；三组默认**收起**，点击标题展开，避免记录过多撑长页面；日志关闭时显示「当前未开启日志记录」，脱敏模式下即使旧记录曾写入完整内容也会隐藏敏感字段。日志行无法解析或文件读取失败时，会显示健康提示；「清空日志」可删除活动日志、`.1` 轮转和同名 `.bak-*` 备份。
-- **隐私（默认脱敏）**：日志只写本机（POSIX 上目录/文件按 `0700`/`0600` 创建）；默认不写重复内容、会话标题、工作区路径、白名单内容或填充词 pattern，只保留长度/次数/参数数值。需要排查内容时可在设置页确认开启「记录完整内容（隐私风险）」，或设 `DSH_DUPGUARD_STOP_LOG_REDACT=0`（分享或截图前先清空日志）。`session-density.json` 另行保存配置的填充词与最新密度，不保存回答文本。详见「[隐私、安全与适用范围](#隐私安全与适用范围)」。
+- 配置 `persistStopLog: false` 可关闭持久化记录。日志默认脱敏。
 - 每个文件超过 **2MB** 自动轮转为 `.1`（各自只保留一份历史，避免无界增长）。
 - 每次检测/提醒写入 `schemaVersion: 2` 与 `eventId`；同一次决策的 stop 与 allow 使用同一个 ID，填充词提醒与它的结果记录也使用同一个 ID。用户关闭提醒或提醒被截停/决策取代时，会追加 `filler-outcome` 记录，不原地修改检测记录。
 - 与通知开关无关：`notifyOnStop` 关闭时通知不弹，但实际截停仍会记录；「允许继续」记录只在出现决策卡片并成功选择允许时产生；填充词提醒只要开关开启且达到阈值就会写 `fillers.jsonl`，即使通知关闭。写盘失败只静默降级，**绝不影响截停、决策或提醒本身**。
@@ -290,12 +284,12 @@ Get-Content "$env:USERPROFILE\.dsh\dupgard\fillers.jsonl" -Encoding UTF8 -Tail 5
 
 ## 设置不生效时的排查
 
-检查设置页底部的 `设置通道：…｜构建 1.16.5｜自动派生：…`，确认通道 ready，修改后核对宿主日志中的 `[dupguard] 生效参数`。如升级后仍加载旧包，请确认只启用一个 dupguard 条目并重启宿主。
+确认编辑的是当前 Profile，核对宿主日志中的 `[dupguard] 生效参数`，必要时重启宿主。
 
 ## 测试与开发
 
 ```bash
-npm test        # 先校验动态入口生成物，再跑全部测试套件（detector / decision / client / filler / notify / stop-log）
+npm test        # 先校验动态入口生成物，再跑全部测试套件（detector / decision / filler / notify / stop-log）
 npm run build:host  # 改完 lib/engine.js 后重新生成 plugin/host.js（npm test 会检查是否过期）
 npm run stress  # 四套压力测试（含真实 dsh-llm 端到端），见下
 npm run stress:ci  # 其中确定性的三套（不含真实 dsh-llm），CI 的 stress job 跑这个
@@ -308,16 +302,15 @@ npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + au
 
 同一套用例分别驱动两个入口（`plugin/host.js` 经 `new Function` 求值、`lib/index.js` 经 `require` 加载），覆盖透传
 完整性、各类复读形态、阈值边界、协议闭合、上游 `return()` 调用、reasoning 开关（默认开启）/ 工具参数（上游默认关闭，本 fork 默认开启）、未闭合工具调用块
-的闭合、多次调用状态隔离、设置 schema 与热更新等。`client.test.js` 用最小 React 与 DSH 客户端桩驱动设置页组件，
-并用 120 组配置对比客户端与宿主的「分段表解析 / 最大单元长度 / 检测窗口」派生结果（跨实现防漂移）。
+的闭合、多次调用状态隔离、配置与热更新等。
 
 **CI 覆盖范围**（`.github/workflows/`）：
 
 | 工作流 | 触发 | 跑什么 | 为什么这样分 |
 | --- | --- | --- | --- |
 | `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.3.0-rc.1 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
-| `ci.yml` → `stress` | push / PR | `npm run stress:ci`（Node 22） | 并发 / 最坏情况扫描 / 内存 / 分块不变性 / 协议交错 / 设置 churn / 设置页高频交互——考的是**不变量**，单版本足够；本机约 48s |
-| `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs`（Node 22，无依赖；fetch-depth 0 读取 tag） | Markdown **渲染**体检 + CHANGELOG 版本/日期/tag/重复段落、README 构建标记、package/最新版本与配置文件名一致性 |
+| `ci.yml` → `stress` | push / PR | `npm run stress:ci`（Node 22） | 并发 / 最坏情况扫描 / 内存 / 分块不变性 / 协议交错 / 设置 churn——考的是**不变量**，单版本足够；本机约 48s |
+| `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs`（Node 22，无依赖；fetch-depth 0 读取 tag） | Markdown **渲染**体检 + CHANGELOG 版本/日期/tag/重复段落、文件配置示例、package/最新版本与配置文件名一致性 |
 | `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.3.0-rc.1`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
 
 > 真实契约套件按上游版本自动选择实现层：`dsh-llm` 提供 `invariant` 时用它，否则用真实 cordis Context 的
@@ -333,7 +326,6 @@ npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + au
 | --- | --- |
 | `tests/stress-host-adversarial.js` | 边界 / 周期重叠 / 分块不变性 / 协议交错 / 代码区域（围栏 / 行内 / 缩进）与片段白名单 / 设置 churn / 畸形输入 |
 | `tests/stress-host-throughput.js` | 吞吐、最坏情况扫描、命中延迟、内存、200 路并发、参数极值 |
-| `tests/stress-client-ui.js` | 设置页 500 条白名单、1000 次混合操作、写应答乱序、churn、挂载泄漏 |
 | `tests/stress-real-invariant.mjs` | 真实 DSH 契约校验（invariant 或真实 cordis 瀑布 + 真实 BlockAssembler），8 用例 |
 
 其中 `tests/filler.test.js` 覆盖思维链填充词列表解析、词边界/大小写、频率阈值、窗口复用、只检测 reasoning、默认关闭，以及普通截停优先时不产生填充词提醒。`tests/notify.test.js` 覆盖截停通知的完整链路：队列上限与状态流转、工作区/会话标题解析（含 Windows
@@ -357,25 +349,22 @@ HTTP 路由的列表/动作/幂等/跨站拒绝/非法请求，以及「一次�
 │   ├── index.js                # 入口编排（package.json main：apply / Config / 测试钩子）
 │   ├── settings.js             # 设置集成（schema / 读写 / 派生回写 / 旧版设置通道）
 │   ├── notify.js               # 截停通知通道（队列 / 元数据 / HTTP 路由 / 继续指令）
-│   ├── log-reader.js           # 最近日志只读读取（设置页记录查看器；按当前脱敏模式清洗）
-│   ├── stop-log.js             # 截停/允许继续持久化日志（JSONL 追加 / 轮转 / 同一个开关）
-│   └── client.js               # 浏览器端设置页（ModuleLoader 格式，dsh.client 入口）
+│   ├── log-reader.js           # 最近日志只读读取（按当前脱敏模式清洗）
+│   └── stop-log.js             # 截停/允许继续持久化日志（JSONL 追加 / 轮转 / 同一个开关）
 ├── tools/
 │   ├── build-host.mjs          # 从 lib/engine.js + 模板生成 plugin/host.js（--check 供 npm test 防漂移）
-│   ├── audit-docs.mjs          # 文档一致性体检（CHANGELOG 版本/日期/tag/重复段落、README 构建标记）
+│   ├── audit-docs.mjs          # 文档一致性体检（CHANGELOG 版本/日期/tag/重复段落、文件配置示例）
 │   └── host-entry.template.js  # 动态入口模板（生成输入，不进 npm 包）
 ├── tests/
 │   ├── helpers/report.cjs      # 压力套件共用的 ok / bad / metric / summary 报告辅助
 │   ├── helpers/host-harness.cjs # 通知 / 日志测试共用的宿主桩（ctx + 上游流 + 文本 chunk）
 │   ├── detector.test.js        # 端到端测试：双入口防漂移 + reasoning 开关 + settings/Config 集成
 │   ├── decision.test.js        # 阈值决策卡片：引擎状态机 + 宿主集成（输出继续/立即停/允许继续/双条件自动停）
-│   ├── client.test.js          # 设置页组件测试：最小 React/DSH 桩 + 派生公式跨实现等价矩阵
 │   ├── filler.test.js          # 思维链填充词提醒：列表/词边界/频率/窗口/只提醒不截停
 │   ├── notify.test.js          # 截停通知测试：队列/元数据解析/消息构造/HTTP 路由/端到端注入
 │   ├── stop-log.test.js        # 截停/允许继续/填充词日志测试：路径/字段/截断/轮转/开关/apply 接线
 │   ├── stress-host-adversarial.js  # 压力：边界/协议交错/代码区域（围栏/行内/缩进）与片段白名单/热更新 churn/畸形输入
 │   ├── stress-host-throughput.js   # 压力：吞吐/内存/200 路并发/参数极值（METRIC 指标）
-│   ├── stress-client-ui.js         # 压力：设置页高频交互、乱序应答、挂载泄漏
 │   ├── stress-real-invariant.mjs   # 压力：真实 DSH 契约校验（invariant 或真实 cordis 瀑布 + 真实 BlockAssembler）
 │   ├── experiment-cancel.mjs       # 诊断实验（不进 CI）：验证截停不阻塞于底层流取消
 │   └── experiment-inspect-patch.mjs # 诊断实验：standing-mount 补丁的多代并存行为
@@ -449,7 +438,7 @@ loader 的 `unwrapExports` 兼容；相对路径以 profile 目录为基准）�
   **随机器与 Node 版本变化，只看量级即可**：默认 8192 窗口约 **µs 量级/增量**；窗口填满到上限 1 MiB 时
   约 **0.1 ms 量级/增量**（模型 token 间隔通常是毫秒级，因此默认配置下这部分开销可忽略）。
 - 手工写入非法值（如 `minUnitLength > maxUnitLength`）时 DSH 会在注册时拒绝该命名空间，插件捕获后仅打印错误日志
-  并整体回落到代码默认值（检测功能不受影响，设置页显示默认值）。
+  并整体回落到代码默认值。
 
 **standing-mount 冲突（DSH 早期版本的缺陷，本插件已内置幂等补丁）**：运行期间编辑已挂载 preset 的 composition
 文件后，下一次 resume 会新建一代 standing mount 而旧代永不销毁，`tool-cordis` 重复向进程全局 `cordisInspect`
@@ -466,8 +455,7 @@ loader 的 `unwrapExports` 兼容；相对路径以 profile 目录为基准）�
 
 **隐私**
 
-- **不联网、不采集遥测**：宿主（`lib/index.js`）、动态入口（`plugin/host.js`）与客户端（`lib/client.js`）三个文件都
-  没有任何网络调用；客户端与宿主之间走 DSH 自身的设置通道，不经过第三方服务。
+- 检测在本机进行，不采集遥测。
 - 只**读取**本机文件：`<profile>/cordis.patch.yml`（用于改设置免重启）与高级模式里你指定的模块文件。
   插件只写四个可选文件：**截停日志** `~/.dsh/dupgard/stops.jsonl`、**允许继续日志** `~/.dsh/dupgard/allows.jsonl`、**填充词提醒日志** `~/.dsh/dupgard/fillers.jsonl` 与**最新会话密度缓存** `~/.dsh/dupgard/session-density.json`（默认开启；见下）；设置本身的持久化由 DSH 的设置服务完成。
 - 检测只在内存中处理**本次生成**的流式文本（可见输出；`monitorReasoning` 打开时也含 reasoning）；
@@ -477,8 +465,7 @@ loader 的 `unwrapExports` 兼容；相对路径以 profile 目录为基准）�
 
 - 内容与 DSH 自身的会话日志同级敏感（会话日志里本来就有完整对话）；区别是本日志是**明文 JSONL**、更容易被直接打开或误发。
 - 默认只写本机；Windows 上位于用户 profile 内（继承用户 ACL），POSIX 上目录/文件按 `0700` / `0600` 创建。
-- 不需要可在设置页关「记录截停/允许继续/填充词日志」，或设 `DSH_DUPGUARD_STOP_LOG=off`；已产生的日志可在设置页清空（活动文件、轮转与同名备份），也可手动删除 `~/.dsh/dupgard/stops.jsonl` / `allows.jsonl` / `fillers.jsonl` / `session-density.json`。
-- 默认**脱敏**：日志不写重复内容、会话标题、工作区路径、白名单内容与填充词 pattern，只保留长度/次数/参数数值；需要完整内容排查时可在设置页通过风险确认框开启「记录完整内容（隐私风险）」，或设 `DSH_DUPGUARD_STOP_LOG_REDACT=0`（分享前先清空）。
+- 设置 `persistStopLog: false` 可关闭日志。日志默认脱敏，请妥善处理已有记录。
 - `session-density.json` 是独立的重启回填缓存：每个会话只保留最新一份分项密度与配置的填充词，不保存回答文本、会话标题或工作区；它跟随日志总开关，但不受日志字段脱敏选项影响。
 - 截停/允许继续日志还会记录 `schemaVersion`、`eventId`、`decision` 与 `heldMs`；填充词日志会记录 `schemaVersion`、`eventId`、`hits` / `hitsCount` / `windowChars` / `observedChars`，关闭或取代时追加 `filler-outcome`；不写 reasoning 原文。日志查看器会显示无法解析的行数。
 - 插件没有遥测、没有网络调用；日志不会被插件读取上传（只有 `tail`/编辑器读它）。

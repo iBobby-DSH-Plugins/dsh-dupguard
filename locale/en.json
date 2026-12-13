@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Repetition Guard",
-    "description": "This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Settings provides controls and recent records."
+    "description": "This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Configure the guard in the profile’s cordis.patch.yml file."
   }
 }

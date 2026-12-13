@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Settings provides controls and recent records.
+This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session.
 
 ## Compatibility
 
@@ -16,7 +16,7 @@ Use DSH 0.3.0-rc.1 and Node.js `^24.22.3 || >=26.13.1`. For a Web profile, run
 dsh plugin --profile web add github:iBobby-DSH-Plugins/dsh-dupguard
 ```
 
-For Desktop, add `https://github.com/iBobby-DSH-Plugins/dsh-dupguard.git` in Plugin Manager. Restart the host and open Repetition Guard in Settings. This fork does not register a decision popup or session header controls.
+For Desktop, add `https://github.com/iBobby-DSH-Plugins/dsh-dupguard.git` in Plugin Manager. Restart the host. This fork does not register a decision popup or session header controls.
 
 ## This repository: a fork tuned for one machine's incidents
 
@@ -28,22 +28,30 @@ On a full replay of this machine's 637 session logs through the real engine (158
 
 ## Configuration
 
-The resident plugin uses `FORK_DEFAULTS` in `lib/engine.js`. Adjust detection in Settings. Legacy notice options in the table describe engine configuration only. The dynamic entry has no settings panel or automatic recovery.
+Edit the active profile’s `cordis.patch.yml`. Merge these fields into the existing entry if present. The example uses the default values.
+
+```yaml
+- id: dupguard
+  config:
+    monitorToolArguments: true
+    whitespaceRun: 200
+```
+
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `threshold` | `10` | Trigger threshold with `>=` semantics (simple mode stops on the 10th repetition). Range 2–1000. **Shown on the settings page in simple mode only**; under `table`/`module` it is only the fallback value |
-| `thresholdMode` | `'table'` | `simple` fixed threshold / `table` per-length table / `module` **advanced mode (experimental; a safety confirmation pops up when it is selected)** (settings-page dropdown). `simple` builds no table and takes the original fast path |
-| `thresholdByLength` | `FORK_DEFAULTS` | Per-length table for `table` mode: the settings page shows a **three-column table** (start, read-only / end / count, 1–16 rows; the first start is 1 and each later start = the previous end + 1), stored as `"<end>:<count>[, …]"`, e.g. `1:40, 2:30, 8:12`. **The last row's end = the maximum detection length**; the old `*:<count>` form is still accepted (migrated to the last row) |
-| `advancedThresholdFile` | `''` | **Experimental**: path to the JavaScript file used by `module` mode; it exports `repeatCount(length) -> count` (synchronous). The file runs inside the host process, and selecting advanced mode pops a safety confirmation; see "Advanced" |
+| `threshold` | `10` | Repeat threshold (2–1000) in simple mode and fallback for other modes. |
+| `thresholdMode` | `'table'` | Fixed counts (simple), a length table (table), or an experimental module (module). |
+| `thresholdByLength` | `FORK_DEFAULTS` | Specify counts by upper length bound, e.g. `1:40, 2:40, *:10`. |
+| `advancedThresholdFile` | `''` | Only use trusted local JavaScript. The host executes the exported `repeatCount(length)` directly. |
 | `minUnitLength` | `1` | Minimum repeat unit length, range 1–4096. **In table mode this is a derived value**: it equals the table start (fixed at 1) and is written back to the document by the plugin; you cannot type it in |
 | `maxUnitLength` | `256` | Maximum repeat unit length, range 1–8192. **In table mode this is a derived value**: it equals the last row's "end" and is written back by the plugin; you cannot type it in |
 | `detectionWindow` | automatic | **Derived value (read-only)**: computed by the plugin and written back to the document; hand-written values are ignored. Formula in "Detection window (derived automatically)" |
-| `skipCodeBlocks` | `true` | Master switch for code-region tiering. **⚠ Hidden on the settings page: `false` ≡ `codeBlockMultiplier: 1`**, so express it with the multiplier instead; the key in old configs still behaves as before, and **changing the multiplier clears it automatically** |
-| `codeBlockMultiplier` | `4` | Threshold multiplier **applied uniformly inside code regions (fenced / inline / indented)**; labelled "code threshold multiplier" on the settings page. Three tiers: **≥2** judges at "threshold × multiplier" (the higher, the fewer false kills, and the later a runaway loop is caught); **1** is as strict as outside code; **0** disables detection inside regions entirely (and does not stitch regions to their surroundings). Range 0–100 |
+| `skipCodeBlocks` | `true` | Setting this to false is equivalent to using a code multiplier of 1. |
+| `codeBlockMultiplier` | `4` | Code-region threshold multiplier. See below. |
 | `stripWhitespace` | `false` | Remove whitespace / newlines before detection, so separated repetition such as `x x x` or `x\nx\nx` is recognised |
-| `ignoredChars` | `['-', '\|', '=']` | Per-character ignore list (Markdown table separator rows are not counted). Entries must be **single characters** (by Unicode code point); multi-character or empty entries are dropped at runtime with a warning. **On the settings page this field shares one input box with the next one** |
-| `ignoredSubstrings` | `[]` | **Substring ignore list (multi-character)**: whole-literal matching (case-sensitive, no regular expressions); a match is **removed as a whole first**, then whitespace stripping and the per-character rules apply, with longer substrings taking priority. Each entry ≤ 64 code points, at most 64 entries. **Cost**: to match across deltas, each block keeps (longest substring − 1) characters out of detection. **On the settings page this field shares one input box with the previous one**: one code point that is not whitespace ⇒ goes to `ignoredChars`; anything else (multi-character substrings, single whitespace characters) ⇒ goes to `ignoredSubstrings`; separate multiple entries with spaces / commas (`- \|` adds two entries, `-\|` is one substring) |
+| `ignoredChars` | `['-', '\|', '=']` | List of individual Unicode characters to ignore. |
+| `ignoredSubstrings` | `[]` | Ignore literal case-sensitive substrings, longest first. Up to 64 entries of 64 code points each. |
 | `monitorReasoning` | `true` | Also monitor reasoning text; set to `false` to detect visible output only |
 | `monitorReasoningFillers` | `false` | Master switch for the reasoning filler-word alert; off by default; warning only, never stops |
 | `reasoningFillerPatterns` | `hmm, wait, hold on, actually, alternatively, let me` | Only these literals are checked; comma/newline/semicolon separated, at most 16 patterns of 64 code points, case-insensitive; English patterns use word boundaries (`wait` does not match `await`); empty disables detection |
@@ -53,7 +61,7 @@ The resident plugin uses `FORK_DEFAULTS` in `lib/engine.js`. Adjust detection in
 | `notifyOnStop` | `false` | Whether to raise a global notice on stop (see the next section). Turning it off only hides notices; stopping behaviour is unchanged |
 | `systemNotify` | `false` | Whether to **also send a system notification** on stop or filler-word alerts (browser Notification → Windows notification area / macOS Notification Center). Only fires while the DSH page is **not in the foreground** (tab in the background, window minimised, or window unfocused); the title and body are fixed text (no workspace path, session name, pattern or repeated content); the first time you turn it on the browser asks for permission. Requires the DSH web page to be open (a background tab is enough) |
 | `persistStopLog` | `true` | Whether to write **stops** to `~/.dsh/dupgard/stops.jsonl`, **allow-to-continue** choices to `allows.jsonl`, **filler alerts** to `fillers.jsonl`, and the **latest session density** to `session-density.json` in the same directory (logs rotate after 2MB; **npm/resident build only**, one switch controls all four). **Redacted by default** for logs (no repeated content / session title / workspace path / filler patterns); set `DSH_DUPGUARD_STOP_LOG_REDACT=0` to record full content; the density cache stores only density and configured filler words and is not affected by field redaction. `DSH_DUPGUARD_STOP_LOG=off` is the higher-priority master switch. See "Stop, allow-continue and filler-alert records" |
-| `stopLogFullContent` | `false` | Whether to record the full repeated text, session title, workspace path, allow-lists and filler patterns in the logs; use only for debugging. `DSH_DUPGUARD_STOP_LOG_REDACT` takes precedence (`1` forces redaction, `0` forces full content). The settings-page recent records viewer also cleans old full records according to the current mode |
+| `stopLogFullContent` | `false` | Enable full content and paths only for local diagnostics. |
 | `stopDecision` | `false` | Master switch for the threshold decision card. With the notice channel available, hitting the threshold only raises a notice (**output keeps streaming**); you choose stop now / allow to continue. Off → legacy "stop at threshold" |
 | `pauseDecisionOutput` | `false` | **Pause display** (optional; npm build + notice channel): the chunk containing the hit is held until you decide; server-side compute is not paused. For large-chunk / bursty local models |
 | `localNoForcedStop` | `true` | **No forced stop for local models**: when the provider is in the local list below, only the decision card is shown and **nothing stops automatically**; you can still use "Stop now". Turn it off to auto-stop local models at threshold × multiplier. Without a notice channel, a hit never stops either |
@@ -72,17 +80,13 @@ fewer counts to take effect on their own (if the module returns "length ≥ 20 �
 **Priority and fallback chain**: `module` loads successfully ⇒ use the module; `module` fails ⇒ **base `threshold`** (one warning, no silent fallback to the table);
 `table` looks up each item ⇒ if uncovered use `*` ⇒ otherwise `threshold`.
 
-**Per-length table mode**: the candidate range is decided entirely by the table — **the minimum unit length is fixed at 1 and the maximum unit length = the last row's end**, both derived values
-(written back to the document, shown only in the diagnostics line at the bottom of the settings page); the only number editable in that tab is "threshold multiplier inside code blocks". Only when you need more tiers (> 16 rows),
-non-monotonic rules or a formula (e.g. `max(3, ceil(200/p))`) must you switch to a module.
+Table mode derives the minimum length (1) and maximum length (the last upper bound).
 
 **Module mode (experimental)**: the argument is the **cleaned** unit length (Unicode code points) and it returns the required number of consecutive repeats
 (integer 2–1000; < 2 or non-integer ⇒ no detection at that length); it must return synchronously. At host start and on settings change it prints a "count policy" summary
 (mode, number of covered lengths, count range, longest span) — use it to confirm that the module is really in effect.
 
-> **Settings as an experimental feature**: the dropdown shows `高级模式（实验性）` (advanced mode, experimental). **Switching to advanced mode from any other mode pops a risk confirmation**
-> (the same pattern as DSH's "full permissions" dialog): you must tick "I understand the risks and want to continue" before "enable advanced mode" is clickable;
-> cancelling keeps the previous mode and writes no settings. Re-selecting while already in advanced mode does not pop it again; leaving and re-entering does.
+
 
 > ⚠ **Safety note**: the module file is **executed inside the DSH host process** and has the same permissions as DSH — it can read and write files, make network requests or execute
 > arbitrary code; the plugin **cannot validate the file contents**, so only point it at sources you fully trust. Any extension works: `.js` / `.cjs` are safest;
@@ -98,9 +102,7 @@ non-monotonic rules or a formula (e.g. `max(3, ceil(200/p))`) must you switch to
 | Single-row table `N:C` ≡ simple mode `threshold: C` + `maxUnitLength: N` | A single-row table's candidate range is just 1..N with a constant count C, and the derived window is the same |
 | Constant module `() => C` ≡ simple mode (threshold C) | The module merely expresses the count as a function |
 | Step module ≡ per-length table | Tables are capped at 16 rows and must cover contiguously; only more tiers, non-monotonic rules or formulas force a module |
-| Single-character `ignoredSubstrings` entry ≡ `ignoredChars` entry | For a single non-whitespace character both **detect the same result** (removal works per character, so the order does not matter), which is why **the settings page offers one input box**: one code point and non-whitespace goes to the character list, everything else to the substring list; the character list is a convenience that is on by default, the substring list additionally supports multi-character substrings |
-| `*:<count>` in `thresholdByLength` | Compatibility for hand-edited configs only: the settings page only produces contiguous tables (never `*`) |
-| Hand-written `detectionWindow` value | Overwritten by the derived value (the host does not read it); the settings page no longer offers an input |
+| `detectionWindow` | Calculated automatically. |
 
 **Which one to use**: one threshold is enough → **simple mode**; a few tiers and no code → **per-length table**; a formula / non-monotonic rule / long plateau →
 **advanced mode (experimental, requires the safety confirmation)**.
@@ -137,7 +139,6 @@ threshold `threshold × codeBlockMultiplier`, with priority **fenced > indented 
 - **CRLF-compatible line endings**: `\r` counts as whitespace (not part of indentation), so fence closing lines, blank lines and indented code blocks in `\r\n` documents are judged correctly line by line;
 - inline regions need **bounded retention** (at most 256 characters after the opener are withheld from emission), so single-line inline code longer than 256 characters is judged as plain text
   (a known limitation, see below); an unclosed backtick warns once in the host log;
-- if an old config explicitly set `skipCodeBlocks: false`, the settings page shows a one-time hint below the multiplier row (equivalent to multiplier 1).
 
 ## Detection window (derived automatically)
 
@@ -155,12 +156,7 @@ value      = clamp(required, 64, 1048576)
 - with multiplier `0` (no detection inside blocks) it counts as 1;
 - policy-mode example: `1:20,2:15,10:10,20:5,*:3` + max unit 1000 + multiplier 0 → **3000** (`*:3 × 1000`),
   not `10 × 1000 = 10000`;
-- the result is clamped to **64–1048576**; when clamping happens the settings page separately shows `⚠ 自动窗口需要 N 字符，已达上限 …` (the auto window needs N characters, which exceeds the cap), in which case lower the threshold / code multiplier /
-  maximum unit length (or the policy span) — the window itself is not an adjustable option;
-- the three derived values are `detectionWindow`, and in table mode `minUnitLength` (= 1) and `maxUnitLength` (= the last row's end); every time settings take effect they are
-  **written back to the settings document**, so the config file and the UI show the same, actually effective values;
-- the settings page offers no input box and no dedicated row (an uneditable placeholder only makes the UI noisier); the numbers are folded into the diagnostics line at the bottom: `table` mode shows
-  `自动派生：检测窗口 9000 · 最大重复单元长度 1000（末行决定）` (auto-derived: detection window 9000 · max repeat unit length 1000, decided by the last row), while `module` mode shows the window value the host wrote back to the document.
+- The window is clamped to 64–1048576 characters. Reduce the threshold, multiplier or maximum unit length when the estimate exceeds the limit.
 
 ## How it works
 
@@ -195,9 +191,7 @@ Default locations:
 
 - With `DSH_HOME` set all go under `$DSH_HOME/dupgard/`; the web and desktop profiles share them.
   - `DSH_DUPGUARD_STOP_LOG=<path>` changes the stop log location; allow-continue, filler logs and the density cache are always `allows.jsonl` / `fillers.jsonl` / `session-density.json` in that file's directory. `DSH_DUPGUARD_STOP_LOG=off` disables all four (`0` / `false` / `no` also work).
-  - The settings page has a **Record stop / allow / filler logs** switch (`persistStopLog`, on by default), **controlling all three log files and the density cache**; `DSH_DUPGUARD_STOP_LOG` is the **higher-priority master switch**. The **full-content** switch below it (`stopLogFullContent`) uses the same risk dialog as advanced mode (warning, acknowledgement checkbox, cancel/confirm); when off, recent records show only summaries.
-- The same tab shows the latest records from `stops.jsonl`, `allows.jsonl` and `fillers.jsonl` (up to 10 each); all three sections are **collapsed by default** and expand on click, keeping the page compact; when logging is off it says so, and redacted mode hides sensitive fields even if an old record was written in full. Invalid lines/read failures produce a health hint; **Clear logs** removes active logs, `.1` rotations and same-name `.bak-*` backups.
-  - **Privacy (redacted by default)**: logs stay local (on POSIX the directory/file are created as `0700`/`0600`); by default they do not store repeated content, session title, workspace path, allow-list entries or filler patterns — only lengths/counts/parameter numbers. Enable "Record full content (privacy risk)" with confirmation in the settings page or set `DSH_DUPGUARD_STOP_LOG_REDACT=0` only while debugging (clear logs before sharing or screenshots). `session-density.json` separately stores configured filler words and the latest density, never answer text. See [Privacy, safety and scope](#privacy-safety-and-scope).
+- Set `persistStopLog: false` to disable persistent records. Logs are redacted by default.
 - Each file rotates to `.1` after **2MB**.
 - Every record carries `schemaVersion: 2` and an `eventId`; a decision's stop and allow share one ID, and a filler alert shares its ID with its outcome record. Dismissals and priority replacements append a `filler-outcome` record without modifying the detection line.
 - Independent of the notice toggle: with `notifyOnStop` off no notice pops, but actual stops and filler alerts are still recorded. An allow-continue record is written only when a decision card appeared and Allow succeeded. Write failures degrade silently and **never affect stopping, decisions or alerts**.
@@ -242,12 +236,12 @@ Get-Content "$env:USERPROFILE\.dsh\dupgard\fillers.jsonl" -Encoding UTF8 -Tail 5
 
 ## Troubleshooting
 
-Check the Settings footer (`设置通道：…｜构建 1.16.5｜自动派生：…`) for a ready channel and the host log for the active settings. If the old bundle still loads, confirm that only one dupguard entry is active and restart the host.
+Check the active profile and the effective parameters in the host log. Restart after changing the configuration if necessary.
 
 ## Tests & development
 
 ```bash
-npm test        # first validates the generated dynamic entry, then runs every suite (detector / decision / client / filler / notify / stop-log)
+npm test        # first validates the generated dynamic entry, then runs every suite (detector / decision / filler / notify / stop-log)
 npm run build:host  # regenerate plugin/host.js after editing lib/engine.js (npm test checks it is up to date)
 npm run stress  # four stress suites (including real dsh-llm end to end), see below
 npm run stress:ci  # the three deterministic suites (without real dsh-llm); CI's stress job runs this
@@ -261,16 +255,15 @@ fails when the generated file is stale, so CI's `test` job guards both generatio
 
 The same suites drive both entries (`plugin/host.js` is evaluated via `new Function`, `lib/index.js` is loaded via `require`), covering pass-through
 integrity, every repetition shape, threshold boundaries, protocol closure, upstream `return()` calls, reasoning (on by default) / tool arguments (on by default in this fork), closing of unclosed tool-call
-blocks, state isolation across calls, and the settings schema plus hot updates. `client.test.js` drives the settings-page component with a minimal React and DSH client stub and
-compares 120 configurations of table parsing / max-unit-length / window derivation against the host implementation (cross-implementation drift guard).
+blocks, state isolation across calls, configuration and hot updates.
 
 **CI coverage** (`.github/workflows/`):
 
 | Workflow | Trigger | Runs | Why split this way |
 | --- | --- | --- | --- |
 | `ci.yml` → `test` | push / PR | `npm test` on **Node 20 / 22 / 24**; on Node 22 also `npm run sandbox:selftest` (advanced-mode sandbox self-test) | plugin behaviour/version compatibility (the plugin supports Node ≥ 20, Node 18 unsupported); **DSH 0.3.0-rc.1 itself requires Node 24.22.3 / 26.13.1**; the sandbox only needs its verdicts checked on one version |
-| `ci.yml` → `stress` | push / PR | `npm run stress:ci` (Node 22) | concurrency / worst-case scans / memory / chunking invariance / protocol interleaving / settings churn / high-frequency settings-page interaction — these test **invariants**, so one version is enough; about 48s locally |
-| `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs` (Node 22, no dependencies; fetch-depth 0 for tags) | Markdown **rendering** health + CHANGELOG version/date/tag/duplicate-paragraph checks, README build marker, package/latest-version and config-filename consistency |
+| `ci.yml` → `stress` | push / PR | `npm run stress:ci` (Node 22) | concurrency / worst-case scans / memory / chunking invariance / protocol interleaving / settings churn — these test **invariants**, so one version is enough; about 48s locally |
+| `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs` (Node 22, no dependencies; fetch-depth 0 for tags) | Markdown **rendering** health + CHANGELOG version/date/tag/duplicate-paragraph checks, configuration examples, package/latest-version and config-filename consistency |
 | `publish.yml` | `v*` tags / manual | `npm test` → **real DSH contract check** → `npm publish` | the real contract is coupled to the **upstream DSH version**, so it does not suit daily CI and acts as a **pre-release gate**: pinned DSH version (`DSH_GATE_VERSION`, currently `0.3.0-rc.1`; that version requires **Node 24.22.3 / 26.13.1**, so the workflow uses Node 24), installed best-effort (registry flakiness does not block a release); if installed it must pass, otherwise SKIP with an explicit log line |
 
 > The real-contract suite picks its implementation layer automatically by upstream version: when `dsh-llm` provides `invariant`, that is used; otherwise it uses the real cordis Context
@@ -286,7 +279,6 @@ Four stress suites (`npm run stress`):
 | --- | --- |
 | `tests/stress-host-adversarial.js` | boundaries / overlapping periods / chunking invariance / protocol interleaving / code regions (fenced / inline / indented) and the substring ignore list / settings churn / malformed input |
 | `tests/stress-host-throughput.js` | throughput, worst-case scans, hit latency, memory, 200-way concurrency, parameter extremes |
-| `tests/stress-client-ui.js` | settings page with 500 ignore-list entries, 1000 mixed operations, out-of-order write responses, churn, mount leaks |
 | `tests/stress-real-invariant.mjs` | real DSH contract check (invariant or a real cordis waterfall + real BlockAssembler), 8 cases |
 
 `tests/filler.test.js` covers filler-list parsing, word boundaries/case, frequency threshold, window reuse, reasoning-only monitoring, default-off behavior, and stop-priority suppression. `tests/notify.test.js` covers the full stop-notice path: queue limits and state transitions, workspace / session-title resolution (including Windows
@@ -310,25 +302,22 @@ installation, and **in-repo `node_modules`** in that order); when not found it p
 │   ├── index.js                # entry orchestration (package.json main: apply / Config / test hooks)
 │   ├── settings.js             # settings integration (schema / read-write / derived write-back / legacy settings channel)
 │   ├── notify.js               # stop-notice channel (queue / metadata / HTTP route / continue instruction)
-│   ├── log-reader.js           # read-only recent logs for the settings-page viewer (cleaned per current redaction)
-│   ├── stop-log.js             # stop / allow-continue persistent logs (JSONL append / rotation / shared switch)
-│   └── client.js               # browser-side settings page (ModuleLoader format, dsh.client entry)
+│   ├── log-reader.js           # read-only recent logs (cleaned per current redaction)
+│   └── stop-log.js             # stop / allow-continue persistent logs (JSONL append / rotation / shared switch)
 ├── tools/
 │   ├── build-host.mjs          # generates plugin/host.js from lib/engine.js + template (--check is part of npm test)
-│   ├── audit-docs.mjs          # docs consistency audit (CHANGELOG version/date/tag/duplicate paragraphs + README build marker)
+│   ├── audit-docs.mjs          # docs consistency audit (CHANGELOG version/date/tag/duplicate paragraphs + configuration examples)
 │   └── host-entry.template.js  # dynamic-entry template (build input, not shipped in the npm package)
 ├── tests/
 │   ├── helpers/report.cjs      # shared ok / bad / metric / summary helper for the stress suites
 │   ├── helpers/host-harness.cjs # shared host stub (ctx + upstream stream + text chunks) for notify / stop-log tests
 │   ├── detector.test.js        # end-to-end tests: both entries kept in sync + reasoning toggle + settings/Config integration
 │   ├── decision.test.js        # threshold decision card: engine state machine + host integration (continuous output/stop/allow/two-condition auto-stop)
-│   ├── client.test.js          # settings-page component tests: minimal React/DSH stubs + cross-implementation derivation matrix
 │   ├── filler.test.js          # reasoning filler-word alert: list / word boundary / frequency / window / warning-only
 │   ├── notify.test.js          # stop-notice tests: queue / metadata resolution / message construction / HTTP route / end-to-end injection
 │   ├── stop-log.test.js        # stop / allow-continue / filler log tests: paths / fields / truncation / rotation / switch / apply wiring
 │   ├── stress-host-adversarial.js  # stress: boundaries / protocol interleaving / code regions (fenced/inline/indented) and the substring list / hot-update churn / malformed input
 │   ├── stress-host-throughput.js   # stress: throughput / memory / 200-way concurrency / parameter extremes (METRIC lines)
-│   ├── stress-client-ui.js         # stress: high-frequency settings-page interaction, out-of-order responses, mount leaks
 │   ├── stress-real-invariant.mjs   # stress: real DSH contract check (invariant or a real cordis waterfall + real BlockAssembler)
 │   ├── experiment-cancel.mjs       # diagnostic experiment (not in CI): proves stopping does not block on cancelling the underlying stream
 │   └── experiment-inspect-patch.mjs # diagnostic experiment: multi-generation behaviour of the standing-mount patch
@@ -401,7 +390,7 @@ to disable temporarily, write `- id: dupguard` + `disabled: true` in that file (
   `npm run stress` (`perchunk_*` metrics in `tests/stress-host-throughput.js`) on this machine, and **vary with hardware and Node version — read them as orders of magnitude**: with the default 8192 window, about
   **microseconds per delta**; with the window filled to the 1 MiB cap, about **0.1 ms per delta** (model token intervals are usually milliseconds, so under the default configuration this cost is negligible).
 - When an illegal value is written by hand (e.g. `minUnitLength > maxUnitLength`), DSH rejects the namespace at registration; the plugin catches it, logs the error only
-  and falls back to the code defaults as a whole (detection is unaffected; the settings page shows the defaults).
+  and falls back to the code defaults.
 
 **standing-mount conflict (a defect in early DSH versions; this plugin ships an idempotent patch)**: editing the composition file of an already-mounted preset while it is running makes the next resume create a new generation of standing mount
 while the old one is never destroyed; `tool-cordis` then registers its provider with the process-global `cordisInspect` again and again, reporting `Host Cordis inspect provider "Service" is already registered`,
@@ -417,8 +406,7 @@ Only the authenticated DSH owner can access notifications, logs and session cont
 
 **Privacy**
 
-- **No network calls, no telemetry**: none of the three files — the host (`lib/index.js`), the dynamic entry (`plugin/host.js`) and the client (`lib/client.js`) — makes any network call;
-  the client talks to the host over DSH's own settings channel, never through a third-party service.
+- The detector runs locally without telemetry.
 - It only **reads** local files: `<profile>/cordis.patch.yml` (to apply settings without a restart) and the module file you point advanced mode at.
   The plugin writes four optional files: the **stop log** `~/.dsh/dupgard/stops.jsonl`, the **allow-continue log** `~/.dsh/dupgard/allows.jsonl`, the **filler-alert log** `~/.dsh/dupgard/fillers.jsonl`, and the **latest session density cache** `~/.dsh/dupgard/session-density.json` (on by default; see below); settings persistence itself is done by DSH's settings service.
 - Detection processes only the streamed text **of the current generation** in memory (the visible output, plus reasoning when `monitorReasoning` is on);
@@ -427,9 +415,8 @@ Only the authenticated DSH owner can access notifications, logs and session cont
 **Privacy boundaries of the stop / allow-continue / filler-alert logs**
 
 - Their content is as sensitive as DSH's own session logs (which already contain the full conversation); the difference is that these logs are **plaintext JSONL**, easier to open or accidentally share.
-- They stay local by default; on Windows they live inside the user profile (inheriting the user ACL), on POSIX the directory/file are created as `0700` / `0600`.
-- If you do not need them, turn off "Record stop / allow / filler logs" in the settings page or set `DSH_DUPGUARD_STOP_LOG=off`; clear logs from the settings page (active files, rotations and same-name backups) or delete `~/.dsh/dupgard/stops.jsonl` / `allows.jsonl` / `fillers.jsonl` / `session-density.json` manually.
-- They are **redacted by default**: no repeated content, session title, workspace path, allow-list entries or filler patterns are stored — only lengths/counts/parameter numbers; enable "Record full content (privacy risk)" with confirmation in the settings page or set `DSH_DUPGUARD_STOP_LOG_REDACT=0` only when you need full content for debugging (clear logs before sharing).
+- Set `persistStopLog: false` to disable logging. Logs are redacted by default. Treat existing records as sensitive.
+- They are **redacted by default**: no repeated content, session title, workspace path, allow-list entries or filler patterns are stored — only lengths/counts/parameter numbers; set `stopLogFullContent: true` or set `DSH_DUPGUARD_STOP_LOG_REDACT=0` only when you need full content for debugging (clear logs before sharing).
 - `session-density.json` is a separate restart-restoration cache: it stores only the latest per-filler density and configured filler words for each session (no answer text, session title or workspace). It follows the stop-log master switch but is not affected by the log field-redaction option.
 - The stop/allow logs record `schemaVersion`, `eventId`, `decision` and `heldMs`; the filler log records `schemaVersion`, `eventId`, `hits`, `hitsCount`, `windowChars` and `observedChars`, and appends a `filler-outcome` when dismissed/replaced; no reasoning text is stored. The viewer shows the number of unparsable lines.
 - No telemetry and no network calls; the plugin never reads the log back or uploads it (only `tail`/your editor reads it).

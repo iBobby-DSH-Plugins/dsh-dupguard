@@ -21,6 +21,10 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
 const root = path.join(__dirname, '..')
+const manifest = require('../package.json')
+assert.strictEqual(manifest.dsh.client, undefined)
+assert.strictEqual(manifest.exports['./client'], undefined)
+assert.ok(!fs.existsSync(path.join(root, 'lib', 'client.js')))
 const engine = require(path.join(root, 'lib', 'engine.js'))
 const { createSettingsApi } = require(path.join(root, 'lib', 'settings.js'))
 const hostCode = fs.readFileSync(path.join(root, 'plugin', 'host.js'), 'utf8')
@@ -426,6 +430,7 @@ async function main() {
     const staleEvents = {}
     const staleSteered = []
     let staleRoute = null
+    let presentation
     const staleCtx = {
       get() { return undefined },
       inject(keys, cb) {
@@ -434,7 +439,7 @@ async function main() {
           effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
           agents: { get: (id) => (id === 's-stale' ? { id: 's-stale', steer: (m) => staleSteered.push(m) } : undefined) },
           webServer: { register(route) { staleRoute = route; return () => {} } },
-          settings: { configure() { return () => {} } },
+          settings: { configure(value) { presentation = value; return () => {} } },
         }
         if (list.every((k) => svc[k] !== undefined)) cb(svc)
       },
@@ -442,6 +447,7 @@ async function main() {
       effect(fn) { const d = typeof fn === 'function' ? fn() : undefined; return () => { if (typeof d === 'function') d() } },
     }
     npmPlugin.apply(staleCtx, { notifyOnStop: true, stopDecision: true, autoContinueOnStop: true })
+    assert.deepStrictEqual(presentation, { auto: false })
     const staleChunks = toolChunks('run_code', ['{"code":"x'].concat(dice(SP.repeat(120), 5)))
     let si = 0
     const sIt = { [Symbol.asyncIterator]() { return sIt }, next() { return si < staleChunks.length ? Promise.resolve({ value: staleChunks[si++], done: false }) : Promise.resolve({ value: undefined, done: true }) }, return() { return Promise.resolve({ value: undefined, done: true }) } }

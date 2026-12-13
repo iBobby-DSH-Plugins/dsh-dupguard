@@ -8,9 +8,9 @@
  *   ① CHANGELOG 版本标题唯一、日期降序；[未发布] 之外每个版本都有 v* tag，
  *      且 tag 内 package.json 版本与标题一致；
  *   ② CHANGELOG 没有重复的 bullet 段落（历史上一次全局替换曾把同一条插入每个版本）；
- *   ③ README / README.en 的「构建 x.y.z」必须等于 lib/client.js 的 BUILD_MARK；
+ *   ③ README / README.en 必须包含配置文件示例；
  *   ④ package.json 版本必须等于最新已发布 CHANGELOG 版本；
- *   ⑤ README / client 不再出现错误配置文件名 settings.yaml。
+ *   ⑤ README 不再出现错误配置文件名 settings.yaml。
  *
  * 退出码：0 = 通过；1 = 有问题。
  */
@@ -47,7 +47,6 @@ function git(args) {
 
 const changelog = read('CHANGELOG.md')
 const packageJson = JSON.parse(read('package.json'))
-const client = read('lib/client.js')
 const readmes = ['README.md', 'README.en.md'].map((name) => ({ name, text: read(name) }))
 
 // ---- ① CHANGELOG 版本 / 日期 / tag -----------------------------------------
@@ -128,14 +127,9 @@ for (const [paragraph, count] of paragraphCount) {
   if (count > 1) fail('CHANGELOG 重复 bullet 段落（' + String(count) + ' 次）：' + paragraph.split('\n')[0].slice(0, 100))
 }
 
-// ---- ③ README 构建标记 -------------------------------------------------------
-const markMatch = client.match(/const BUILD_MARK = '([^']+)'/)
-const buildMark = markMatch === null ? null : markMatch[1]
-if (buildMark === null) fail('lib/client.js 中找不到 BUILD_MARK')
+// ---- ③ 文件配置 -------------------------------------------------------
 for (const { name, text } of readmes) {
-  const markers = [...text.matchAll(/构建\s+([^\s｜|，,。]+)/g)].map((match) => match[1])
-  if (markers.length === 0) fail(name + ' 中找不到「构建 x.y.z」标记')
-  for (const marker of markers) if (marker !== buildMark) fail(name + ' 构建标记为 ' + marker + '，BUILD_MARK 为 ' + String(buildMark))
+  if (!text.includes('cordis.patch.yml') || !text.includes('- id: dupguard')) fail(name + ' 缺少文件配置示例')
 }
 
 // ---- ④ package 版本 = 最新已发布版本 ----------------------------------------
@@ -144,7 +138,6 @@ if (released.length > 0 && packageJson.version !== released[0].version) {
 }
 
 // ---- ⑤ 错误配置文件名 --------------------------------------------------------
-if (client.includes('settings.yaml')) fail('lib/client.js 仍包含 settings.yaml')
 for (const { name, text } of readmes) if (text.includes('settings.yaml')) fail(name + ' 仍包含 settings.yaml')
 
 if (failures.length > 0) {
@@ -153,5 +146,5 @@ if (failures.length > 0) {
   process.exitCode = 1
 } else {
   for (const warning of warnings) console.warn('警告：' + warning)
-  console.log('文档一致性体检通过：CHANGELOG 版本/日期/tag、重复段落、README 构建标记、package 版本、配置文件名 ✓')
+  console.log('文档一致性体检通过：CHANGELOG 版本/日期/tag、重复段落、文件配置示例、package 版本、配置文件名 ✓')
 }

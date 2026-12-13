@@ -1,7 +1,7 @@
 {
   "name": "dsh-dupguard",
   "version": "1.17.0-fork.1",
-  "description": "This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Settings provides controls and recent records.",
+  "description": "This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Configure the guard in the profile’s cordis.patch.yml file.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -11,7 +11,6 @@
     "anti-repetition",
     "output-guard",
     "llm",
-    "client-plugin",
     "防复读",
     "重复检测"
   ],
@@ -19,16 +18,12 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js",
     "./package.json": "./package.json",
     "./locale/*": "./locale/*"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web"
     },
     "compatibility": {
       "dsh": "0.3.0-rc.1"
@@ -51,10 +46,10 @@
   "scripts": {
     "build:host": "node tools/build-host.mjs",
     "test:fork": "node tests/fork.test.js",
-    "test": "node tools/build-host.mjs --check && node tests/fork.test.js && node tests/detector.test.js && node tests/decision.test.js && node tests/client.test.js && node tests/filler.test.js && node tests/notify.test.js && node tests/stop-log.test.js && node tests/session-density.test.js",
+    "test": "node tools/build-host.mjs --check && node tests/fork.test.js && node tests/detector.test.js && node tests/decision.test.js && node tests/filler.test.js && node tests/notify.test.js && node tests/stop-log.test.js && node tests/session-density.test.js",
     "verify": "npm test && npm run stress && npm run sandbox:selftest && npm run audit:markdown && npm run audit:docs",
-    "stress": "node tests/stress-host-adversarial.js && node tests/stress-host-throughput.js && node tests/stress-client-ui.js && node tests/stress-real-invariant.mjs",
-    "stress:ci": "node tests/stress-host-adversarial.js && node tests/stress-host-throughput.js && node tests/stress-client-ui.js",
+    "stress": "node tests/stress-host-adversarial.js && node tests/stress-host-throughput.js && node tests/stress-real-invariant.mjs",
+    "stress:ci": "node tests/stress-host-adversarial.js && node tests/stress-host-throughput.js",
     "sandbox:module": "node tools/sandbox-threshold-module.mjs",
     "sandbox:selftest": "node tools/sandbox-selftest.mjs",
     "e2e:mock": "node tools/e2e-mock-repetition.mjs",
@@ -77,13 +72,5 @@
   "bugs": {
     "url": "https://github.com/iBobby-DSH-Plugins/dsh-dupguard/issues"
   },
-  "homepage": "https://github.com/iBobby-DSH-Plugins/dsh-dupguard#readme",
-  "peerDependencies": {
-    "react": "^19.3.1"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
-  }
+  "homepage": "https://github.com/iBobby-DSH-Plugins/dsh-dupguard#readme"
 }
