@@ -41,6 +41,11 @@ const assert = require('node:assert')
 // 变体求值时的自定义 require 必须按 lib/ 目录解析（而不是按测试文件所在目录）。
 const libRequire = createRequire(path.join(__dirname, '..', 'lib', 'index.js'))
 
+// The target Schemastery wraps every volatile setting in a reactive cell.
+function readVolatileFields(config) {
+  return Object.fromEntries(Object.entries(config).map(([key, cell]) => [key, cell.get()]))
+}
+
 // ---- 两个入口 ----------------------------------------------------------------
 const hostCode = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'host.js'), 'utf8')
 const libCode = fs.readFileSync(path.join(__dirname, '..', 'lib', 'index.js'), 'utf8')
@@ -844,7 +849,7 @@ async function runSettingsSuite(entry) {
     assert.strictEqual(base.decisionTimeoutMs, 4000, 'base 应含最短反应时间')
     assert.strictEqual(base.stopAtMultiplier, 2, 'base 应含决策兜底倍数')
 
-    const resolved = settingsStub.schema({})
+    const resolved = readVolatileFields(settingsStub.schema({}))
     assert.strictEqual(resolved.threshold, 10, 'schema 默认阈值应为 10')
     assert.strictEqual(resolved.maxUnitLength, 80, 'schema 默认最大单元应为 80')
     assert.strictEqual(resolved.codeBlockMultiplier, 4, 'schema 默认代码块倍数应为 4')
@@ -855,7 +860,7 @@ async function runSettingsSuite(entry) {
     assert.throws(() => settingsStub.schema({ codeBlockMultiplier: -1 }), /codeBlockMultiplier/, 'schema 应拒绝负数倍数')
     assert.throws(() => settingsStub.schema({ codeBlockMultiplier: 101 }), /codeBlockMultiplier/, 'schema 应拒绝大于 100 的倍数')
     assert.strictEqual(
-      settingsStub.schema({ codeBlockMultiplier: 0 }).codeBlockMultiplier,
+      settingsStub.schema({ codeBlockMultiplier: 0 }).codeBlockMultiplier.get(),
       0,
       '倍数 0 合法（哨兵值：代码块内完全不检测）',
     )
@@ -1581,7 +1586,7 @@ async function runConfigSuite(entry) {
 
   // G0：Config schema 默认值与边界
   {
-    const resolved = plugin.Config({})
+    const resolved = readVolatileFields(plugin.Config({}))
     assert.strictEqual(resolved.threshold, 10, 'Config 默认阈值应为 10')
     assert.strictEqual(resolved.codeBlockMultiplier, 4, 'Config 默认代码块倍数应为 4')
     assert.strictEqual(resolved.skipCodeBlocks, true, 'Config 默认应开启代码块分档')

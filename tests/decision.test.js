@@ -159,7 +159,7 @@ async function callRoute(route, method, url, body) {
       response.body = text === undefined ? '' : String(text)
     },
   }
-  await route.handler(request, response)
+  await route.handler(request, response, { principal: { kind: 'owner' } })
   return { status: response.status, body: JSON.parse(response.body) }
 }
 

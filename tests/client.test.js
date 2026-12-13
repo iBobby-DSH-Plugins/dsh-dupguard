@@ -1590,7 +1590,7 @@ async function main() {
   {
     remount()
     const tree = render(entry.component, props)
-    const feedback = collect(tree, (node) => node.type === 'a' && node.props.href === 'https://github.com/zqh260619/dsh-dupguard/issues')[0]
+    const feedback = collect(tree, (node) => node.type === 'a' && node.props.href === 'https://github.com/iBobby-DSH-Plugins/dsh-dupguard/issues')[0]
     assert.ok(feedback !== undefined, '设置页底部应有 GitHub Issues 反馈链接')
     assert.ok(textOf(feedback).includes(DICT.feedback))
     assert.strictEqual(feedback.props.target, '_blank')

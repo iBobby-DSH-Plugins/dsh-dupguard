@@ -336,7 +336,7 @@ async function main() {
     const fetchNotices = async () => {
       const req = { method: 'GET', url: '/dsh-dupguard/notifications', headers: { host: '127.0.0.1:3080' }, async *[Symbol.asyncIterator]() {} }
       const res = { status: null, body: '', writeHead(s) { this.status = s }, end(b) { this.body = String(b || '') } }
-      await registeredRoute.handler(req, res)
+      await registeredRoute.handler(req, res, { principal: { kind: 'owner' } })
       return JSON.parse(res.body).items
     }
 
@@ -449,7 +449,7 @@ async function main() {
     assert.strictEqual(staleSteered.length, 1, 'autoContinueOnStop=true 时即使旧配置含 notifyOnStop/stopDecision 仍直接截停并自动注入')
     const sReq = { method: 'GET', url: '/dsh-dupguard/notifications', headers: { host: '127.0.0.1:3080' }, async *[Symbol.asyncIterator]() {} }
     const sRes = { status: null, body: '', writeHead(s) { this.status = s }, end(b) { this.body = String(b || '') } }
-    await staleRoute.handler(sReq, sRes)
+    await staleRoute.handler(sReq, sRes, { principal: { kind: 'owner' } })
     assert.deepStrictEqual(JSON.parse(sRes.body).items, [], '旧配置残留 notifyOnStop/stopDecision 时也不得产生弹窗通知')
     ok('宿主自动注入全链路：无弹窗 / steer 注入 / 压缩前后模板 2 切换 / 重启复原 / 辅助调用跳过 / 熔断')
   }

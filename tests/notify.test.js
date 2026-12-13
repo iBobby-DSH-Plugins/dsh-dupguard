@@ -291,6 +291,20 @@ async function testRoutes() {
   const dispose = notify.registerNotifyRoutes(fakeServer, notifier, services)
   assert.strictEqual(typeof dispose, 'function', '应返回注销器')
   assert.strictEqual(registered.kind, 'prefix', '应注册 prefix 路由')
+  assert.strictEqual(registered.auth, 'required')
+  for (const peer of [undefined, { principal: { kind: 'shared' } }]) {
+    for (const [method, path] of [
+      ['GET', 'logs'], ['POST', 'logs/clear'], ['GET', 'notifications'],
+      ['POST', 'notifications/action'], ['GET', 'session-state'], ['POST', 'session-state'],
+    ]) {
+      const { request, response } = fakeHttp(method, notify.NOTIFY_PREFIX + path, '{}')
+      request[Symbol.asyncIterator] = () => assert.fail('must reject before reading an action')
+      await registered.handler(request, response, peer)
+      assert.strictEqual(response.status, 403, path)
+      assert.deepStrictEqual(JSON.parse(response.body), { ok: false, error: 'forbidden' })
+    }
+  }
+  ok('共享或缺失身份无法读取日志与通知，也无法操作会话')
   assert.strictEqual(typeof registered.handler, 'function', '路由应带 handler')
   // 关键回归：复刻 dsh-host-webserver 的真实匹配规则
   //   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) continue
@@ -357,7 +371,7 @@ async function testEndToEnd() {
   // 注意：这里驱动的是 apply 时**真正注册**的路由 handler（它闭包持有 apply 内的队列），
   // 因此这条链路等于浏览器实际走的那条。
   const listProbe = fakeHttp('GET', notify.NOTIFY_PREFIX + 'notifications')
-  await registeredRoute.handler(listProbe.request, listProbe.response)
+  await registeredRoute.handler(listProbe.request, listProbe.response, { principal: { kind: 'owner' } })
   const payload = JSON.parse(listProbe.response.body)
   assert.strictEqual(payload.items.length, 1, '一次截停应产生一条通知')
   const notice = payload.items[0]
@@ -372,7 +386,7 @@ async function testEndToEnd() {
 
   // 用户点「发送继续指令」
   const actionProbe = fakeHttp('POST', notify.NOTIFY_PREFIX + 'notifications/action', JSON.stringify({ id: notice.id, action: 'continue' }))
-  await registeredRoute.handler(actionProbe.request, actionProbe.response)
+  await registeredRoute.handler(actionProbe.request, actionProbe.response, { principal: { kind: 'owner' } })
   assert.strictEqual(actionProbe.response.status, 200, 'continue 应成功')
   assert.strictEqual(injected.length, 1, '应向被截停会话注入一条用户消息')
   assert.strictEqual(injected[0].role, 'user', '注入的应是用户消息')
@@ -384,7 +398,7 @@ async function testEndToEnd() {
   const wrapped2 = listeners['llm/stream']({ provider: 'test', model: 'test-model', sessionId }, () => second.iterator)
   for await (const _chunk of wrapped2) void _chunk
   const probe2 = fakeHttp('GET', notify.NOTIFY_PREFIX + 'notifications')
-  await registeredRoute.handler(probe2.request, probe2.response)
+  await registeredRoute.handler(probe2.request, probe2.response, { principal: { kind: 'owner' } })
   assert.strictEqual(JSON.parse(probe2.response.body).items.length, 2, '第二次截停应再产生一条通知（各自独立）')
   ok('端到端：每次截停各自产生一条通知（不合并、不丢）')
 }
@@ -415,7 +429,7 @@ async function testToggle() {
     const wrapped = listeners['llm/stream']({ provider: 'test', model: 'm', sessionId }, () => upstream.iterator)
     for await (const _chunk of wrapped) void _chunk
     const probe = fakeHttp('GET', notify.NOTIFY_PREFIX + 'notifications')
-    await route.handler(probe.request, probe.response)
+    await route.handler(probe.request, probe.response, { principal: { kind: 'owner' } })
     return JSON.parse(probe.response.body).items
   }
 
@@ -621,7 +635,7 @@ async function testSessionStateRoute() {
   })()
   assert.ok(routeHost.route !== undefined, '宿主应注册 session-state 路由')
   const disable = fakeHttp('POST', notify.NOTIFY_PREFIX + 'session-state', JSON.stringify({ sessionId: 'sess-disabled', disabled: true }))
-  await routeHost.route.handler(disable.request, disable.response)
+  await routeHost.route.handler(disable.request, disable.response, { principal: { kind: 'owner' } })
   assert.strictEqual(disable.response.status, 200)
 
   const disabledStream = makeUpstream(textChunks(0, 'x'.repeat(40)))
@@ -632,7 +646,7 @@ async function testSessionStateRoute() {
   assert.strictEqual(disabledStream.isClosed(), false, '本会话关闭后应完全旁路检测')
 
   const enable = fakeHttp('POST', notify.NOTIFY_PREFIX + 'session-state', JSON.stringify({ sessionId: 'sess-disabled', disabled: false }))
-  await routeHost.route.handler(enable.request, enable.response)
+  await routeHost.route.handler(enable.request, enable.response, { principal: { kind: 'owner' } })
   const enabledStream = makeUpstream(textChunks(0, 'x'.repeat(40)))
   for await (const _chunk of routeHost.listeners['llm/stream'](
     { sessionId: 'sess-disabled', provider: 'test', model: 'm' },
