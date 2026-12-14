@@ -6,11 +6,11 @@ This fork monitors tool-call arguments and long runs of invisible characters. Th
 
 ## Compatibility
 
-Verified with DSH 0.3.0-rc.1 through source review and automated checks. Desktop testing is pending.
+Verified with DSH 0.3.0-rc.2 through source review and automated checks. Desktop testing is pending.
 
 ## Install
 
-Use DSH 0.3.0-rc.1 and Node.js `^24.22.3 || >=26.13.1`. For a Web profile, run
+Use DSH 0.3.0-rc.2 and Node.js `^24.22.3 || >=26.13.1`. For a Web profile, run
 
 ```sh
 dsh plugin --profile web add github:iBobby-DSH-Plugins/dsh-dupguard
@@ -261,10 +261,10 @@ blocks, state isolation across calls, configuration and hot updates.
 
 | Workflow | Trigger | Runs | Why split this way |
 | --- | --- | --- | --- |
-| `ci.yml` → `test` | push / PR | `npm test` on **Node 20 / 22 / 24**; on Node 22 also `npm run sandbox:selftest` (advanced-mode sandbox self-test) | plugin behaviour/version compatibility (the plugin supports Node ≥ 20, Node 18 unsupported); **DSH 0.3.0-rc.1 itself requires Node 24.22.3 / 26.13.1**; the sandbox only needs its verdicts checked on one version |
+| `ci.yml` → `test` | push / PR | `npm test` on **Node 20 / 22 / 24**; on Node 22 also `npm run sandbox:selftest` (advanced-mode sandbox self-test) | plugin behaviour/version compatibility (the plugin supports Node ≥ 20, Node 18 unsupported); **DSH 0.3.0-rc.2 itself requires Node 24.22.3 / 26.13.1**; the sandbox only needs its verdicts checked on one version |
 | `ci.yml` → `stress` | push / PR | `npm run stress:ci` (Node 22) | concurrency / worst-case scans / memory / chunking invariance / protocol interleaving / settings churn — these test **invariants**, so one version is enough; about 48s locally |
 | `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs` (Node 22, no dependencies; fetch-depth 0 for tags) | Markdown **rendering** health + CHANGELOG version/date/tag/duplicate-paragraph checks, configuration examples, package/latest-version and config-filename consistency |
-| `publish.yml` | `v*` tags / manual | `npm test` → **real DSH contract check** → `npm publish` | the real contract is coupled to the **upstream DSH version**, so it does not suit daily CI and acts as a **pre-release gate**: pinned DSH version (`DSH_GATE_VERSION`, currently `0.3.0-rc.1`; that version requires **Node 24.22.3 / 26.13.1**, so the workflow uses Node 24), installed best-effort (registry flakiness does not block a release); if installed it must pass, otherwise SKIP with an explicit log line |
+| `publish.yml` | `v*` tags / manual | `npm test` → **real DSH contract check** → `npm publish` | the real contract is coupled to the **upstream DSH version**, so it does not suit daily CI and acts as a **pre-release gate**: pinned DSH version (`DSH_GATE_VERSION`, currently `0.3.0-rc.2`; that version requires **Node 24.22.3 / 26.13.1**, so the workflow uses Node 24), installed best-effort (registry flakiness does not block a release); if installed it must pass, otherwise SKIP with an explicit log line |
 
 > The real-contract suite picks its implementation layer automatically by upstream version: when `dsh-llm` provides `invariant`, that is used; otherwise it uses the real cordis Context
 > `llm/stream` waterfall, and output goes through the real BlockAssembler; when neither is available it prints `SKIP` and exits 0.

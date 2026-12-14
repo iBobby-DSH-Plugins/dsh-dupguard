@@ -6,11 +6,11 @@
 
 ## 兼容性
 
-已验证：DSH 0.3.0-rc.1（源码与自动化检查）。尚未完成 Desktop 实测。
+已验证：DSH 0.3.0-rc.2（源码与自动化检查）。尚未完成 Desktop 实测。
 
 ## 安装
 
-请使用 DSH 0.3.0-rc.1 和 Node.js `^24.22.3 || >=26.13.1`。以下命令将本 fork 安装到 Web profile。
+请使用 DSH 0.3.0-rc.2 和 Node.js `^24.22.3 || >=26.13.1`。以下命令将本 fork 安装到 Web profile。
 
 ```sh
 dsh plugin --profile web add github:iBobby-DSH-Plugins/dsh-dupguard
@@ -308,10 +308,10 @@ npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + au
 
 | 工作流 | 触发 | 跑什么 | 为什么这样分 |
 | --- | --- | --- | --- |
-| `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.3.0-rc.1 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
+| `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.3.0-rc.2 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
 | `ci.yml` → `stress` | push / PR | `npm run stress:ci`（Node 22） | 并发 / 最坏情况扫描 / 内存 / 分块不变性 / 协议交错 / 设置 churn——考的是**不变量**，单版本足够；本机约 48s |
 | `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs`（Node 22，无依赖；fetch-depth 0 读取 tag） | Markdown **渲染**体检 + CHANGELOG 版本/日期/tag/重复段落、文件配置示例、package/最新版本与配置文件名一致性 |
-| `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.3.0-rc.1`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
+| `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.3.0-rc.2`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
 
 > 真实契约套件按上游版本自动选择实现层：`dsh-llm` 提供 `invariant` 时用它，否则用真实 cordis Context 的
 > `llm/stream` 瀑布，输出统一交给真实 BlockAssembler；两者都不可用时打印 `SKIP` 并以 0 退出。
