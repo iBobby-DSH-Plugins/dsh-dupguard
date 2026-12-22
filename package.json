@@ -1,6 +1,6 @@
 {
   "name": "dsh-dupguard",
-  "version": "1.18.0-fork.1",
+  "version": "1.18.0-fork.2",
   "description": "This fork monitors tool-call arguments and long runs of invisible characters. Thresholds depend on the length of the repeating unit. On a hit, the resident plugin stops generation and injects recovery guidance into the current session. Configure the guard in the profile’s cordis.patch.yml file.",
   "keywords": [
     "dsh-plugin",
@@ -28,7 +28,7 @@
       "patch": "./cordis.patch.yml"
     },
     "compatibility": {
-      "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+      "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.4"
     }
   },
   "files": [
@@ -44,7 +44,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+    "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.4"
   },
   "scripts": {
     "build:host": "node tools/build-host.mjs",
