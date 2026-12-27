@@ -132,9 +132,9 @@ function testDescribe() {
 
 // ---- T3：继续指令消息 ----------------------------------------------------------
 function testMessage() {
-  const built = notify.buildUserMessage('继续干活')
+  const built = notify.buildRecoveryContext('继续干活')
   assert.strictEqual(built.message.role, 'user', '消息角色应为 user')
-  assert.strictEqual(built.message.source.kind, 'user', '消息来源应为 user')
+  assert.deepStrictEqual(built.message.source, { kind: 'dupguard', form: 'instructions' })
   assert.deepStrictEqual(built.message.content, [{ type: 'text', text: '继续干活' }], '内容应为单个文本块')
   assert.strictEqual(typeof built.message.id, 'string', '消息必须有 id')
   assert.ok(built.message.id.length >= 8, 'id 应为 UUID 形态')
@@ -157,14 +157,15 @@ function testMessage() {
     },
   }
   try {
-    const viaFactory = notify.buildUserMessage('走工厂')
+    const viaFactory = notify.buildRecoveryContext('走工厂')
+    assert.deepStrictEqual(viaFactory.message.source, built.message.source)
     assert.strictEqual(viaFactory.via, 'factory', '存在 createUserMessage 时应优先使用')
     assert.strictEqual(viaFactory.message.id, 'from-factory', '应使用工厂返回值')
     assert.strictEqual(factoryCalls, 1, '工厂应被调用一次')
   } finally {
     delete require.cache[fakeKey]
   }
-  assert.strictEqual(notify.buildUserMessage('回退').via, 'manual', '移除假模块后应回退到内置构造')
+  assert.strictEqual(notify.buildRecoveryContext('回退').via, 'manual', '移除假模块后应回退到内置构造')
   ok('继续指令消息：优先复用 DSH 的 createUserMessage，缺失时回退')
 }
 
@@ -389,7 +390,7 @@ async function testEndToEnd() {
   await registeredRoute.handler(actionProbe.request, actionProbe.response, { principal: { kind: 'owner' } })
   assert.strictEqual(actionProbe.response.status, 200, 'continue 应成功')
   assert.strictEqual(injected.length, 1, '应向被截停会话注入一条用户消息')
-  assert.strictEqual(injected[0].role, 'user', '注入的应是用户消息')
+  assert.deepStrictEqual(injected[0].source, { kind: 'dupguard', form: 'instructions' })
   assert.ok(injected[0].content[0].text.length > 0, '注入消息应有内容')
   ok('端到端：用户选择继续 → 宿主向该会话注入继续指令')
 

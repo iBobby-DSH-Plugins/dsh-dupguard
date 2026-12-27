@@ -149,7 +149,7 @@ value      = clamp(required, 64, 1048576)
 3. **Tail detection**: run **tail-consecutive-repetition detection** on the cleaned buffer — a trigger happens when the text ends with a run of at least `need(p)` consecutive repeats
    of a unit whose length is `minUnitLength`..`maxUnitLength`. A repetition loop shows up as **a consecutive repetition at the tail** of the streamed output, so tail detection catches it while it happens,
    and it also avoids the false positives of whole-window word-frequency counting (such as the frequent Chinese particle "的").
-4. The guard stops the stream on a hit by default. It closes open blocks, emits a stop finish, and returns the upstream iterator without aborting the agent's step signal. The resident plugin can then steer the next step.
+4. The guard stops the stream on a hit by default. It closes open blocks, emits a stop finish, and returns the upstream iterator without aborting the agent's step signal. The resident plugin then steers the next step with a `dupguard` instruction context. Only human input resets the consecutive-stop counter during a sequence of interrupted streams.
 
 ## What gets stopped
 
@@ -243,10 +243,10 @@ blocks, state isolation across calls, configuration and hot updates.
 
 | Workflow | Trigger | Runs | Why split this way |
 | --- | --- | --- | --- |
-| `ci.yml` → `test` | push / PR | `npm test` on **Node 20 / 22 / 24**; on Node 22 also `npm run sandbox:selftest` (advanced-mode sandbox self-test) | plugin behaviour/version compatibility (the plugin supports Node ≥ 20, Node 18 unsupported); **DSH 0.3.0-rc.4 itself requires Node 24.22.3 / 26.13.1**; the sandbox only needs its verdicts checked on one version |
+| `ci.yml` → `test` | push / PR | `npm test` on **Node 20 / 22 / 24**; on Node 22 also `npm run sandbox:selftest` (advanced-mode sandbox self-test) | plugin behaviour/version compatibility (the plugin supports Node ≥ 20, Node 18 unsupported); **DSH 0.4.0-rc.1 itself requires Node 24.22.3 / 26.13.1**; the sandbox only needs its verdicts checked on one version |
 | `ci.yml` → `stress` | push / PR | `npm run stress:ci` (Node 22) | concurrency / worst-case scans / memory / chunking invariance / protocol interleaving / settings churn — these test **invariants**, so one version is enough; about 48s locally |
 | `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs` (Node 22, no dependencies; fetch-depth 0 for tags) | Markdown **rendering** health + CHANGELOG version/date/tag/duplicate-paragraph checks, configuration examples, package/latest-version and config-filename consistency |
-| `publish.yml` | `v*` tags / manual | `npm test` → **real DSH contract check** → `npm publish` | the real contract is coupled to the **upstream DSH version**, so it does not suit daily CI and acts as a **pre-release gate**: pinned DSH version (`DSH_GATE_VERSION`, currently `0.3.0-rc.4`; that version requires **Node 24.22.3 / 26.13.1**, so the workflow uses Node 24), installed best-effort (registry flakiness does not block a release); if installed it must pass, otherwise SKIP with an explicit log line |
+| `publish.yml` | `v*` tags / manual | `npm test` → **real DSH contract check** → `npm publish` | the real contract is coupled to the **upstream DSH version**, so it does not suit daily CI and acts as a **pre-release gate**: pinned DSH version (`DSH_GATE_VERSION`, currently `0.4.0-rc.1`; that version requires **Node 24.22.3 / 26.13.1**, so the workflow uses Node 24), installed best-effort (registry flakiness does not block a release); if installed it must pass, otherwise SKIP with an explicit log line |
 
 > The real-contract suite picks its implementation layer automatically by upstream version: when `dsh-llm` provides `invariant`, that is used; otherwise it uses the real cordis Context
 > `llm/stream` waterfall, and output goes through the real BlockAssembler; when neither is available it prints `SKIP` and exits 0.

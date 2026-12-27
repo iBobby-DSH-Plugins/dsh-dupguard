@@ -2,9 +2,9 @@
 
 简体中文 · [English](https://github.com/iBobby-DSH-Plugins/dsh-dupguard/blob/main/README.en.md)
 
-检测模型反复输出的文本和工具参数，截停异常生成并给出纠正提示。
+检测模型反复输出的文本和工具参数，截停异常生成并将纠正提示作为插件上下文注入下一步，不计作用户发言。
 
-已验证 DSH 0.3.0-rc.4 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
+已验证 DSH 0.4.0-rc.1 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
 
 插件声明的 Node.js 版本范围 `>=20`
 

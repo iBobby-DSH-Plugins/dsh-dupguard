@@ -350,6 +350,7 @@ async function main() {
     assert.deepStrictEqual(await fetchNotices(), [], '自动注入模式下不得入队弹窗通知')
     assert.strictEqual(steered.length, 1, '第 1 次重复应通过 agent.steer 注入 1 条消息')
     assert.strictEqual(followed.length, 0, '支持 steer 时优先使用 steer 而非 followup')
+    assert.deepStrictEqual(steered[0].source, { kind: 'dupguard', form: 'instructions' })
     const msg1 = steered[0].content[0].text
     assert.ok(msg1.startsWith('Stop repeating " "'), '第 1 次应含模板 1（空格）')
     assert.ok(msg1.includes('.padStart(width)') && msg1.includes('.padEnd(width)'), '空格重复应含 padStart/padEnd')
@@ -406,6 +407,7 @@ async function main() {
     useSteer = false
     await runStream(toolChunks('run_code', ['{"code":"g'].concat(dice(SP.repeat(120), 5))))
     assert.strictEqual(followed.length, 1, '无 agent.steer 时应回退到 agent.followup')
+    assert.deepStrictEqual(followed[0].source, steered[0].source)
     useSteer = true
 
     // 连续截停熔断：连续 3 次截停注入 3 次，第 4 次跳过；新人工消息或正常流后恢复
@@ -413,6 +415,7 @@ async function main() {
     const beforeBurst = steered.length
     for (let k = 0; k < 4; k++) {
       await runStream(toolChunks('run_code', ['{"code":"burst'].concat(dice(TAB.repeat(120), 5))))
+      emitHostEvent('session/event', { id: sessionId }, { type: 'user/message', surfaceOp: 'append', data: steered.at(-1) })
     }
     assert.strictEqual(steered.length - beforeBurst, rec.DEFAULT_MAX_CONSECUTIVE_INJECTS, '连续截停达到上限后应停止自动注入')
     emitHostEvent('session/event', { id: sessionId }, { type: 'user/message', surfaceOp: 'append', data: { id: 'human-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }] } })

@@ -47,7 +47,7 @@
 
 ### 新增：无弹窗自动注入恢复流程
 
-命中重复后直接截停（不再弹出浏览器浮层或决策卡片），并由宿主自动向当前会话下一步注入一条纠正消息（优先 `agent.steer`，旧版宿主回退 `agent.followup`；跳过 `compaction` 等带 `purpose` 的辅助调用与已取消轮次，连续截停 3 次触发熔断防死循环）：
+命中重复后直接截停（不再弹出浏览器浮层或决策卡片），并由宿主自动向当前会话下一步注入来源为 `dupguard` 的指令上下文，不计作用户发言（优先 `agent.steer`，旧版宿主回退 `agent.followup`；跳过 `compaction` 等带 `purpose` 的辅助调用与已取消轮次，连续截停 3 次触发熔断防死循环）：
 
 - **模板 1（每次截停都注入）**：明确要求停止重复（可见转义控制与零宽字符），并提示在 `run_code` 中用 JS 构造（如 `'\t'.repeat(n)`）；**仅在重复空格时**附带 `.padStart(width)` 与 `.padEnd(width)`。
 - **模板 2（同一上下文首次截停附带）**：附带 3 组完整 `run_code` 示例（定长重复与对齐、多行统一缩进、从 `tools.read` 复用原行与缩进）。同一会话在上下文压缩前再次触发重复不再重复注入模板 2；监听 `session/event` 观察到上下文压缩完成（`compaction/end` 或替换型 `surfaceOp`）后重置，下次触发重复重新附带模板 2（宿主重启时回查请求消息列表判断是否仍存在未压缩的模板 2）。
@@ -98,7 +98,7 @@
 | `localProviderIds` | `'ollama,llama.cpp,llamacpp,llama-cpp,lmstudio,lm-studio,localai,vllm,sglang,mlx,tabby,koboldcpp,text-generation-webui'` | 逗号/空格分隔的本地 provider id 列表（默认覆盖常见本地推理服务）；用于判断哪些调用算本地、免 API 费用。自定义 provider 需自行加入其 id |
 | `decisionTimeoutMs` | `4000` | 最短反应时间（毫秒，1000–15000，步长 500）：自动截停不得早于此时间；默认输出不暂停（开启暂停显示时命中块会等待决定） |
 | `stopAtMultiplier` | `2` | 自动截停倍数（2–10）：实际重复达到「阈值 × 倍数」**且**已过最短反应时间才自动截停；重复中途中断则取消本次决策 |
-| `continuePrompt` | `'请从中断处继续，不要重复之前的内容。'` | 用户在通知里点「发送继续指令」时注入到该会话的用户消息文本（≤500 码点；留空回落默认） |
+| `continuePrompt` | `'请从中断处继续，不要重复之前的内容。'` | 用户在通知里点「发送继续指令」时注入到该会话的插件上下文文本（≤500 码点；留空回落默认） |
 
 ## 高级用法
 
@@ -290,10 +290,10 @@ npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + au
 
 | 工作流 | 触发 | 跑什么 | 为什么这样分 |
 | --- | --- | --- | --- |
-| `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.3.0-rc.4 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
+| `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.4.0-rc.1 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
 | `ci.yml` → `stress` | push / PR | `npm run stress:ci`（Node 22） | 并发 / 最坏情况扫描 / 内存 / 分块不变性 / 协议交错 / 设置 churn——考的是**不变量**，单版本足够；本机约 48s |
 | `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs`（Node 22，无依赖；fetch-depth 0 读取 tag） | Markdown **渲染**体检 + CHANGELOG 版本/日期/tag/重复段落、文件配置示例、package/最新版本与配置文件名一致性 |
-| `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.3.0-rc.4`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
+| `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.4.0-rc.1`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
 
 > 真实契约套件按上游版本自动选择实现层：`dsh-llm` 提供 `invariant` 时用它，否则用真实 cordis Context 的
 > `llm/stream` 瀑布，输出统一交给真实 BlockAssembler；两者都不可用时打印 `SKIP` 并以 0 退出。

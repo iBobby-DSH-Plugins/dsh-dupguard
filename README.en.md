@@ -2,9 +2,9 @@
 
 [简体中文](README.md) · English
 
-Catch loops in text and tool arguments, stop runaway generation and send recovery guidance.
+Catch loops in text and tool arguments, stop runaway generation and inject recovery guidance as plugin context in the next step. It does not count as user input.
 
-DSH 0.3.0-rc.4 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
+DSH 0.4.0-rc.1 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
 
 Plugin Node.js range `>=20`
 

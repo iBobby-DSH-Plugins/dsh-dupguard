@@ -29,6 +29,9 @@ const here = new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$
 
 // 截停持久化日志会写真实 ~/.dsh/dupgard/stops.jsonl：真实契约测试统一关闭。
 process.env.DSH_DUPGUARD_STOP_LOG = 'off'
+// These upstream protocol fixtures hit exactly ten repeats. The fork's
+// length-dependent defaults and recovery delivery are covered in fork.test.js.
+process.env.DSH_DUPGUARD_UPSTREAM_DEFAULTS = '1'
 
 let passed = 0
 let failed = 0
