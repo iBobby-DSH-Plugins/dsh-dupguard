@@ -4,7 +4,7 @@
 
 Catch loops in text and tool arguments, stop runaway generation and inject recovery guidance as plugin context in the next step. It does not count as user input.
 
-DSH 0.4.0-rc.1 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
+Verified with DSH 0.4.0-rc.2 in an isolated Web profile, including output detection and Host streaming protocol tests. Desktop testing is pending.
 
 Plugin Node.js range `>=20`
 
