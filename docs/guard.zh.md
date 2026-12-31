@@ -274,13 +274,13 @@ Get-Content "$env:USERPROFILE\.dsh\dupgard\fillers.jsonl" -Encoding UTF8 -Tail 5
 npm test        # 先校验动态入口生成物，再跑全部测试套件（detector / decision / filler / notify / stop-log）
 npm run build:host  # 改完 lib/engine.js 后重新生成 plugin/host.js（npm test 会检查是否过期）
 npm run stress  # 四套压力测试（含真实 dsh-llm 端到端），见下
-npm run stress:ci  # 其中确定性的三套（不含真实 dsh-llm），CI 的 stress job 跑这个
-npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + audit:markdown + audit:docs（重构/发布前的统一门禁）
+npm run stress:ci  # 其中确定性的三套（不含真实 dsh-llm），CI 的 guard job 跑这个
+npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + audit:markdown + audit:docs（含上游历史标签检查，独立于本机市场检查）
 ```
 
 **双入口是同一份检测引擎**：检测算法只在 [lib/engine.js](../lib/engine.js) 维护；`lib/index.js` 直接 `require` 它，
 `plugin/host.js` 由 `tools/build-host.mjs` 把引擎内联进 `tools/host-entry.template.js` 生成（动态 Cordis 代码体不能
-`require` 依赖）。`npm test` 的第一步会检查生成物是否过期；CI 的 `test` job 因此同时守住「生成一致」与「双入口行为一致」。
+`require` 依赖）。`npm test` 的第一步会检查生成物是否过期；CI 的 `guard` job 因此同时守住「生成一致」与「双入口行为一致」。
 
 同一套用例分别驱动两个入口（`plugin/host.js` 经 `new Function` 求值、`lib/index.js` 经 `require` 加载），覆盖透传
 完整性、各类复读形态、阈值边界、协议闭合、上游 `return()` 调用、reasoning 开关（默认开启）/ 工具参数（上游默认关闭，本 fork 默认开启）、未闭合工具调用块
@@ -288,18 +288,13 @@ npm run verify  # 一条命令跑完：npm test + stress + sandbox:selftest + au
 
 **CI 覆盖范围**（`.github/workflows/`）：
 
-| 工作流 | 触发 | 跑什么 | 为什么这样分 |
-| --- | --- | --- | --- |
-| `ci.yml` → `test` | push / PR | `npm test`，**Node 20 / 22 / 24**；Node 22 上追加 `npm run sandbox:selftest`（高级模式沙箱自检） | 插件自身行为与版本兼容性（插件代码支持 Node ≥ 20，不支持 Node 18）；**实际运行 DSH 0.4.0-rc.2 时须 Node 24.22.3 / 26.13.1**；沙箱只在单版本上核对结论即可 |
-| `ci.yml` → `stress` | push / PR | `npm run stress:ci`（Node 22） | 并发 / 最坏情况扫描 / 内存 / 分块不变性 / 协议交错 / 设置 churn——考的是**不变量**，单版本足够；本机约 48s |
-| `ci.yml` → `docs` | push / PR | `npm run audit:markdown` + `npm run audit:docs`（Node 22，无依赖；fetch-depth 0 读取 tag） | Markdown **渲染**体检 + CHANGELOG 版本/日期/tag/重复段落、文件配置示例、package/最新版本与配置文件名一致性 |
-| `publish.yml` | `v*` 标签 / 手动 | `npm test` → **真实 DSH 契约校验** → `npm publish` | 真实契约与**上游 DSH 版本耦合**，不适合日常 CI，故作为**发布前门禁**：固定 DSH 版本（`DSH_GATE_VERSION`，当前 `0.4.0-rc.2`；该版本要求 **Node 24.22.3 / 26.13.1**，工作流使用 Node 24）、安装为 best-effort（registry 抖动不阻塞发布）；装到了就必须过，否则 SKIP 且日志明示 |
+推送到 main、提交 PR 或手动触发时，Node 24 运行 `npm test`、`npm run sandbox:selftest` 和 `npm run stress:ci`。真实 DSH 契约由本机发版前检查验证。此 Fork 不自动发布 npm。
 
 > 真实契约套件按上游版本自动选择实现层：`dsh-llm` 提供 `invariant` 时用它，否则用真实 cordis Context 的
 > `llm/stream` 瀑布，输出统一交给真实 BlockAssembler；两者都不可用时打印 `SKIP` 并以 0 退出。
 > 它按 `$DSH_LLM_DIR` → `$DSH_INSTALL` → `$DSH_HOME/profiles` → 全局 npm → **仓库内 `node_modules`** 的顺序探测，
 > 因此 `npm install --no-save @deepseek-ai/dsh@<固定版本>` 之后即可在任意平台（含 CI）真跑。
-> 发布流水线在安装成功时设置 `DSH_GATE_REQUIRE_REAL=1`：此时**没有任何真实实现层可用会直接判失败**，
+> 本机发版前检查设置 `DSH_GATE_REQUIRE_REAL=1`：此时**没有任何真实实现层可用会直接判失败**，
 > 避免门禁静默失效。升级固定版本前，先在本地执行一次 `node tests/stress-real-invariant.mjs` 确认上游契约未变。
 
 压力四套（`npm run stress`）：
@@ -352,7 +347,7 @@ HTTP 路由的列表/动作/幂等/跨站拒绝/非法请求，以及「一次�
 │   └── experiment-inspect-patch.mjs # 诊断实验：standing-mount 补丁的多代并存行为
 ├── screenshots/                # 上游截图（9 张）
 ├── screenshots.json            # 截图展示顺序（插件市场 / 商店读取）
-├── .github/workflows/          # ci.yml（Node 20/22/24 跑 npm test）+ publish.yml（v* 标签发布 npm）
+├── .github/workflows/          # ci.yml
 ├── cordis.patch.yml            # bundle 补丁层（dsh.bundle.patch：插入宿主行）
 ├── package.json
 ├── CHANGELOG.md
